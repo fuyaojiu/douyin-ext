@@ -1,0 +1,85 @@
+import type { Job, StepOutcome, SyncProgress } from '../shared/types';
+import { COPY } from '../shared/copy';
+import { ApiError, type DouyinApi, type SelfInfo } from './douyin-api';
+import type { Store } from './store';
+import { parseUser } from './parse';
+
+export interface SyncJob extends Job {
+  snapshot(): SyncProgress | null;
+}
+
+// 空页时拉到的数量低于 total 的这个比例，视为风控返回的假空页
+const MIN_COMPLETE_RATIO = 0.95;
+
+export function createSyncJob(deps: { api: DouyinApi; store: Store; now: () => number }): SyncJob {
+  const { api, store } = deps;
+  const nowSec = () => Math.floor(deps.now() / 1000);
+  const listeners = new Set<() => void>();
+  let progress: SyncProgress | null = null;
+  let self: SelfInfo | null = null;
+
+  async function save(p: SyncProgress) {
+    progress = p;
+    await store.setSyncProgress(p);
+    for (const fn of listeners) fn();
+  }
+
+  async function prepare() {
+    const stored = await store.getSyncProgress();
+    if (stored && (stored.status === 'running' || stored.status === 'paused')) {
+      await save({ ...stored, status: 'running' });
+      return;
+    }
+    await store.clearSyncPages();
+    await save({ status: 'running', nextOffset: 0, fetched: 0, total: null, pages: 0, startedAt: nowSec() });
+  }
+
+  async function step(): Promise<StepOutcome> {
+    if (!progress) await prepare();
+    const p = progress!;
+    try {
+      self ??= await api.getSelf();
+      const page = await api.fetchFollowingPage(self, p.nextOffset);
+      const raw = page.rawUsers;
+      const users = raw.map((r) => parseUser(r, nowSec())).filter((u) => u !== null);
+      if (raw.length - users.length > raw.length / 2) return { kind: 'fatal', message: COPY.formatError };
+
+      const isLast = !page.hasMore || raw.length === 0;
+      if (raw.length === 0 && page.total !== null && p.fetched < page.total * MIN_COMPLETE_RATIO) return { kind: 'retry' };
+      if (!isLast && page.nextOffset <= p.nextOffset) return { kind: 'fatal', message: COPY.formatError };
+
+      if (raw.length > 0) await store.putSyncPage(p.pages, users);
+      const next: SyncProgress = {
+        ...p,
+        nextOffset: page.nextOffset,
+        fetched: p.fetched + users.length,
+        total: page.total,
+        pages: p.pages + (raw.length > 0 ? 1 : 0),
+      };
+      if (!isLast) {
+        await save(next);
+        return { kind: 'continue' };
+      }
+      await store.commitSync();
+      await save({ ...next, status: 'done', finishedAt: nowSec() });
+      return { kind: 'done' };
+    } catch (e) {
+      if (!(e instanceof ApiError)) throw e;
+      return e.kind === 'not_logged_in' ? { kind: 'fatal', message: COPY.notLoggedIn } : { kind: 'retry' };
+    }
+  }
+
+  return {
+    prepare,
+    step,
+    async pause() {
+      const p = progress ?? (await store.getSyncProgress());
+      if (p && p.status !== 'done') await save({ ...p, status: 'paused' });
+    },
+    subscribe(fn) {
+      listeners.add(fn);
+      return () => listeners.delete(fn);
+    },
+    snapshot: () => progress,
+  };
+}

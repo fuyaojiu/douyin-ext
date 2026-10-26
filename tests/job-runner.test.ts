@@ -1,0 +1,123 @@
+import { afterEach, beforeEach, it, expect, vi } from 'vitest';
+import { createJobRunner, type JobRunner } from '../src/content/job-runner';
+import type { JobKind, StepOutcome } from '../src/shared/types';
+
+function fakeJob() {
+  return {
+    prepare: vi.fn(async () => {}),
+    step: vi.fn<() => Promise<StepOutcome>>(),
+    pause: vi.fn(async () => {}),
+    subscribe: vi.fn(() => () => {}),
+  };
+}
+const script = (job: ReturnType<typeof fakeJob>, outcomes: StepOutcome[]) => {
+  for (const o of outcomes) job.step.mockResolvedValueOnce(o);
+};
+
+let jobs: Record<JobKind, ReturnType<typeof fakeJob>>;
+type Start = (kind: JobKind, intervalMs: number) => void;
+let runtime: { start: ReturnType<typeof vi.fn<Start>>; stop: ReturnType<typeof vi.fn<() => void>> };
+let r: JobRunner;
+beforeEach(() => {
+  vi.useFakeTimers();
+  jobs = { sync: fakeJob(), scan: fakeJob() };
+  runtime = { start: vi.fn<Start>(), stop: vi.fn<() => void>() };
+  r = createJobRunner({
+    jobs,
+    runtime,
+    timers: { set: (fn, ms) => setTimeout(fn, ms), clear: (h) => clearTimeout(h as ReturnType<typeof setTimeout>) },
+    now: () => Date.now(),
+  });
+});
+afterEach(() => vi.useRealTimers());
+
+it('run starts the background job', () => {
+  r.run('scan');
+  expect(runtime.start).toHaveBeenCalledWith('scan', 2000);
+  expect(r.state()).toEqual({ status: 'running', kind: 'scan' });
+});
+
+it('ignores ticks when not running that kind', async () => {
+  expect(await r.handleTick('scan')).toBe('stop');
+  r.run('sync');
+  expect(await r.handleTick('scan')).toBe('stop');
+  expect(jobs.scan.step).not.toHaveBeenCalled();
+});
+
+it('continue and done', async () => {
+  r.run('scan');
+  script(jobs.scan, [{ kind: 'continue' }, { kind: 'done' }]);
+  expect(await r.handleTick('scan')).toBe('continue');
+  expect(await r.handleTick('scan')).toBe('stop');
+  expect(r.state()).toEqual({ status: 'idle' });
+});
+
+it('backs off 30s, 60s, 120s, then pauses with the risk message', async () => {
+  r.run('scan');
+  script(jobs.scan, [{ kind: 'retry' }, { kind: 'retry' }, { kind: 'retry' }, { kind: 'retry' }]);
+  for (const wait of [30000, 60000, 120000]) {
+    expect(await r.handleTick('scan')).toBe('stop');
+    expect(r.state()).toMatchObject({ status: 'waiting', kind: 'scan' });
+    runtime.start.mockClear();
+    await vi.advanceTimersByTimeAsync(wait - 1);
+    expect(runtime.start).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(runtime.start).toHaveBeenCalledWith('scan', 2000);
+  }
+  expect(await r.handleTick('scan')).toBe('stop');
+  expect(jobs.scan.pause).toHaveBeenCalled();
+  expect(r.state()).toEqual({ status: 'paused', kind: 'scan', message: '抖音要求验证，请在页面上完成验证后点继续' });
+});
+
+it('a success resets the backoff level', async () => {
+  r.run('scan');
+  script(jobs.scan, [{ kind: 'retry' }, { kind: 'continue' }, { kind: 'retry' }]);
+  await r.handleTick('scan');
+  await vi.advanceTimersByTimeAsync(30000);
+  await r.handleTick('scan');
+  await r.handleTick('scan');
+  expect(r.state()).toMatchObject({ status: 'waiting', retryAt: Date.now() + 30000 });
+});
+
+it('fatal pauses with its message', async () => {
+  r.run('sync');
+  script(jobs.sync, [{ kind: 'fatal', message: '请先登录抖音' }]);
+  await r.handleTick('sync');
+  expect(r.state()).toEqual({ status: 'paused', kind: 'sync', message: '请先登录抖音' });
+});
+
+it('a thrown step error pauses with its message instead of leaving the tick unanswered', async () => {
+  r.run('sync');
+  jobs.sync.step.mockRejectedValueOnce(new Error('boom'));
+  expect(await r.handleTick('sync')).toBe('stop');
+  expect(r.state()).toEqual({ status: 'paused', kind: 'sync', message: 'boom' });
+});
+
+it('pause stops runtime, clears backoff, pauses the job', async () => {
+  r.run('scan');
+  script(jobs.scan, [{ kind: 'retry' }]);
+  await r.handleTick('scan');
+  await r.pause();
+  runtime.start.mockClear();
+  await vi.advanceTimersByTimeAsync(200000);
+  expect(runtime.stop).toHaveBeenCalled();
+  expect(jobs.scan.pause).toHaveBeenCalled();
+  expect(runtime.start).not.toHaveBeenCalled();
+  expect(r.state()).toEqual({ status: 'paused', kind: 'scan' });
+});
+
+it('watchdog restarts when ticks stop arriving', async () => {
+  r.run('scan');
+  runtime.start.mockClear();
+  await vi.advanceTimersByTimeAsync(89999);
+  expect(runtime.start).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(1);
+  expect(runtime.start).toHaveBeenCalledWith('scan', 2000);
+});
+
+it('notifies subscribers on state change', () => {
+  const fn = vi.fn();
+  r.subscribe(fn);
+  r.run('sync');
+  expect(fn).toHaveBeenCalled();
+});
