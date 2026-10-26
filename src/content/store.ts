@@ -1,0 +1,88 @@
+import type { ActivityRecord, FollowUser, ScanProgress, SyncProgress } from '../shared/types';
+import type { StorageAreaLike, StorageChangeSource } from '../shared/memory-storage';
+import type { Filters } from './filter';
+
+export interface Store {
+  getUsers(): Promise<Record<string, FollowUser>>;
+  putSyncPage(index: number, users: FollowUser[]): Promise<void>;
+  clearSyncPages(): Promise<void>;
+  commitSync(): Promise<number>;
+  getActivity(): Promise<Record<string, ActivityRecord>>;
+  putActivity(records: ActivityRecord[]): Promise<void>;
+  getSyncProgress(): Promise<SyncProgress | null>;
+  setSyncProgress(p: SyncProgress): Promise<void>;
+  getScanProgress(): Promise<ScanProgress | null>;
+  setScanProgress(p: ScanProgress): Promise<void>;
+  getFilters(): Promise<Filters | null>;
+  setFilters(f: Filters): Promise<void>;
+  getUnfollowed(): Promise<Set<string>>;
+  addUnfollowed(uid: string): Promise<void>;
+  onChanged(fn: (keys: string[]) => void): () => void;
+}
+
+const PAGE_PREFIX = 'syncPage:';
+
+export function createStore(area: StorageAreaLike, changes?: StorageChangeSource): Store {
+  async function read<T>(key: string): Promise<T | null> {
+    const got = await area.get(key);
+    return key in got ? (got[key] as T) : null;
+  }
+  const write = (key: string, value: unknown) => area.set({ [key]: value });
+
+  async function pageKeys(): Promise<{ keys: string[]; all: Record<string, unknown> }> {
+    const all = await area.get(null);
+    const keys = Object.keys(all)
+      .filter((k) => k.startsWith(PAGE_PREFIX))
+      .sort((a, b) => Number(a.slice(PAGE_PREFIX.length)) - Number(b.slice(PAGE_PREFIX.length)));
+    return { keys, all };
+  }
+
+  const getUnfollowed = async () => new Set((await read<string[]>('unfollowed')) ?? []);
+
+  return {
+    getUsers: async () => (await read<Record<string, FollowUser>>('users')) ?? {},
+    putSyncPage: (index, users) => write(PAGE_PREFIX + index, users),
+    async clearSyncPages() {
+      const { keys } = await pageKeys();
+      if (keys.length) await area.remove(keys);
+    },
+    async commitSync() {
+      const { keys, all } = await pageKeys();
+      const users: Record<string, FollowUser> = {};
+      for (const k of keys) for (const u of all[k] as FollowUser[]) users[u.uid] = u;
+      await write('users', users);
+      if (keys.length) await area.remove(keys);
+      const unfollowed = await getUnfollowed();
+      const stillGone = [...unfollowed].filter((uid) => !(uid in users));
+      if (stillGone.length !== unfollowed.size) await write('unfollowed', stillGone);
+      return Object.keys(users).length;
+    },
+    getActivity: async () => (await read<Record<string, ActivityRecord>>('activity')) ?? {},
+    async putActivity(records) {
+      const activity = (await read<Record<string, ActivityRecord>>('activity')) ?? {};
+      for (const r of records) activity[r.uid] = r;
+      await write('activity', activity);
+    },
+    getSyncProgress: () => read<SyncProgress>('syncProgress'),
+    setSyncProgress: (p) => write('syncProgress', p),
+    getScanProgress: () => read<ScanProgress>('scanProgress'),
+    setScanProgress: (p) => write('scanProgress', p),
+    getFilters: () => read<Filters>('filters'),
+    setFilters: (f) => write('filters', f),
+    getUnfollowed,
+    async addUnfollowed(uid) {
+      const set = await getUnfollowed();
+      if (set.has(uid)) return;
+      set.add(uid);
+      await write('unfollowed', [...set]);
+    },
+    onChanged(fn) {
+      if (!changes) return () => {};
+      const listener = (c: Record<string, unknown>, areaName: string) => {
+        if (areaName === 'local') fn(Object.keys(c));
+      };
+      changes.addListener(listener);
+      return () => changes.removeListener(listener);
+    },
+  };
+}
