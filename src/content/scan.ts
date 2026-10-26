@@ -58,6 +58,8 @@ export function createScanJob(deps: { api: DouyinApi; store: Store; now: () => n
     notify();
     try {
       const times = await api.fetchLatestPost(user.secUid);
+      // 有作品的账号却返回空列表，可能是风控的假空响应：不能记成"无作品"，按失败处理
+      if (times.length === 0 && user.awemeCount > 0) return fail(p, uid, { kind: 'continue' });
       pending.push({ uid, lastPostAt: latestCreateTime(times.map((t) => ({ create_time: t }))), checkedAt: nowSec() });
       delete p.failures[uid];
       p.done++;
@@ -65,14 +67,19 @@ export function createScanJob(deps: { api: DouyinApi; store: Store; now: () => n
       return { kind: 'continue' };
     } catch (e) {
       if (!(e instanceof ApiError)) throw e;
-      const fails = (p.failures[uid] ?? 0) + 1;
-      p.failures[uid] = fails;
-      if (fails < MAX_FAILURES) p.queue.push(uid);
-      else p.done++;
-      return e.kind === 'risk' ? { kind: 'retry' } : { kind: 'continue' };
+      return fail(p, uid, e.kind === 'risk' ? { kind: 'retry' } : { kind: 'continue' });
     } finally {
       current = null;
     }
+  }
+
+  // 失败一次放回队尾，第二次放弃（不写记录，活跃度保持"未知"）
+  function fail(p: ScanProgress, uid: string, outcome: StepOutcome): StepOutcome {
+    const fails = (p.failures[uid] ?? 0) + 1;
+    p.failures[uid] = fails;
+    if (fails < MAX_FAILURES) p.queue.push(uid);
+    else p.done++;
+    return outcome;
   }
 
   async function step(): Promise<StepOutcome> {

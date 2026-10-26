@@ -31,4 +31,7 @@ chrome.runtime.onMessage.addListener((msg: JobTickMessage, _sender, sendResponse
   return true;
 });
 
+// 标签页关闭或跳走时尽量释放租约，别的标签页不必等它过期
+window.addEventListener('pagehide', () => void deps.lease.release());
+
 mountPanel(deps);

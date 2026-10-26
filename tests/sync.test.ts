@@ -107,3 +107,34 @@ it('an empty page far short of total is treated as a transient failure', async (
   expect(await job.step()).toEqual({ kind: 'retry' });
   expect(await store.getSyncProgress()).toMatchObject({ status: 'running', nextOffset: 0 });
 });
+
+it('a sync whose pages were removed by another tab fails instead of committing a partial snapshot', async () => {
+  pages[0] = { rawUsers: [rawUser({ uid: 'a', sec_uid: 'Sa' })], hasMore: true, nextOffset: 20, total: 2 };
+  pages[20] = { rawUsers: [rawUser({ uid: 'b', sec_uid: 'Sb' })], hasMore: false, nextOffset: 40, total: 2 };
+  await mem.set({ users: { old: makeUser({ uid: 'old' }) } });
+  await job.prepare();
+  await job.step();
+  await mem.remove('syncPage:0');
+  expect(await job.step()).toEqual({ kind: 'fatal', message: '同步数据不完整，请重新点"同步列表"' });
+  expect(Object.keys(await store.getUsers())).toEqual(['old']);
+  expect(await store.getSyncProgress()).toMatchObject({ status: 'idle' });
+});
+
+it('a fake empty last page does not shrink the snapshot below the total seen earlier', async () => {
+  pages[0] = { rawUsers: [rawUser({ uid: 'a', sec_uid: 'Sa' })], hasMore: true, nextOffset: 20, total: 100 };
+  pages[20] = { rawUsers: [], hasMore: false, nextOffset: 20, total: 0 };
+  await job.prepare();
+  await job.step();
+  expect(await job.step()).toEqual({ kind: 'retry' });
+  expect(await store.getSyncProgress()).toMatchObject({ status: 'running', nextOffset: 20, total: 100 });
+});
+
+it('a fake empty first page without total does not wipe an existing snapshot', async () => {
+  await store.putSyncPage(0, Array.from({ length: 100 }, (_, i) => makeUser({ uid: `u${i}` })));
+  await store.commitSync(1, { status: 'done', nextOffset: 100, fetched: 100, total: 100, pages: 1, startedAt: 1, finishedAt: 1 });
+  pages[0] = { rawUsers: [], hasMore: false, nextOffset: 0, total: null };
+  const fresh = createSyncJob({ api, store, now });
+  await fresh.prepare();
+  expect(await fresh.step()).toEqual({ kind: 'retry' });
+  expect(Object.keys(await store.getUsers())).toHaveLength(100);
+});

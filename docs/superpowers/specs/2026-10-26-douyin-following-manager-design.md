@@ -134,6 +134,7 @@ Chrome Manifest V3 扩展，只在 `https://www.douyin.com/*` 生效。
 | `content/sync` | ISOLATED world | 同步关注列表流程（第 4.1 节） | bridge、parse、store |
 | `content/scan` | ISOLATED world | 活跃度扫描：队列选择、处理单个账号、进度（第 4.2 节） | bridge、parse、store |
 | `content/unfollow` | ISOLATED world | 取关、间隔限制（第 4.3 节） | bridge、store |
+| `content/lease` | ISOLATED world | 跨标签页任务租约（存储键 `jobLock`，有效期 30 秒，运行中每个 tick 续期，退避等待时续到重试之后）。同一时间只有一个标签页能跑同步 / 扫描；拿不到租约的标签页显示"任务正在另一个标签页运行"并禁用开始按钮 | `chrome.storage` |
 | `content/filter` | ISOLATED world（纯函数） | 筛选、排序 | 无 |
 | `content/ui` | ISOLATED world | 悬浮按钮、Shadow DOM 全屏面板、虚拟滚动表格 | 上述模块 |
 | `background` | Service worker | 节拍器：同步和扫描共用。收到 `job:start {kind, intervalMs}` 后给对应 tab 发 `job:tick {kind}`。页面回复 `continue` 则隔 `intervalMs` 发下一次；回复 `stop`、收到 `job:stop`、或 tab 关闭时停止。同一时间只跑一个任务。退避等待不在这里做（见第 6 节） | `chrome.tabs`、`chrome.runtime` |
@@ -220,7 +221,8 @@ interface ScanProgress {
 1. 用户点"同步列表"。如果 `syncProgress` 为 `running` 或 `paused`，从 `nextOffset` 继续；否则从 0 开始，删除所有 `syncPage:*` 键。然后发 `job:start {kind: 'sync', intervalMs: 1000}`
 2. 每收到一次 `job:tick {kind: 'sync'}`：`bridge.fetchFollowingPage(nextOffset)` → `parse` 每个用户 → 写入 `syncPage:<n>`，更新 `nextOffset`、`fetched`、`total`
 3. `has_more` 为 false 或本页为空时这一步结束同步（`job-runner` 回复 `stop`）；否则回复 `continue`
-4. 完整跑完：合并所有 `syncPage:*` 替换 `users`；`unfollowed` 中再次出现的 uid 移出该集合（说明用户又关注了）；`syncProgress.status = 'done'`
+4. 完整跑完：检查 `syncPage:0..pages-1` 全部存在（缺页说明被别处提交或删除，放弃本轮并提示"同步数据不完整"）；然后把 `users`、`syncProgress`（done）、`usersMeta`（账号数）以及更新后的 `unfollowed` 一次写入，再删除页数据。`unfollowed` 中再次出现的 uid 移出该集合（说明用户又关注了）
+   - 遇到空页时，用前面各页给出的 `total`（第一页就空时用上一次快照的账号数）判断是否拉全，不信任空页自带的 `total`
 5. 同步期间面板显示的仍是旧快照，同时显示进度
 
 ### 4.3 活跃度扫描
@@ -236,6 +238,7 @@ interface ScanProgress {
 3. 写入 `activity[uid]`，`done + 1`；队列空了结束扫描（`job-runner` 回复 `stop`），否则回复 `continue`
 4. 失败：`failures[uid] + 1`，放回队尾（达到 2 就不再放回，计入已处理）。`risk` 类错误（空响应、非 JSON、`status_code ≠ 0`、HTTP 403/429）还要触发退避；`network` 类错误（超时、HTTP 0/5xx）直接继续下一个
 5. 轮到的账号已被取关或已不在快照里：直接跳过，不发请求
+6. 作品数大于 0 的账号却返回空作品列表：视为一次失败（可能是风控的假空响应），不记为"无作品"；两次都为空则不写记录，活跃度保持"未知"
 
 队列为空时 `status = 'done'`，background 停止。
 
@@ -244,9 +247,11 @@ interface ScanProgress {
 ### 4.4 取消关注
 
 1. 用户点某一行的"取关"，按钮变成"取关中…"
-2. 距离上一次取关不到 1.5 秒：不发请求，提示"操作太快，请稍等"
-3. `bridge.unfollow(uid, secUid)` 成功 → uid 加入 `unfollowed`，这一行淡出移除
-4. 失败 → 这一行显示错误文字，按钮恢复
+2. 距离上一次取关不到 1.5 秒：不发请求，提示"操作太快，请稍等"；上一次请求还没返回时同样拒绝
+3. 同步进行中（本标签页或其他标签页）：不发请求，提示"同步进行中，暂时不能取关"——同步中取关会让新快照漏掉账号、让已取关的账号复活
+4. `bridge.unfollow(uid, secUid)` 成功 → uid 加入 `unfollowed`
+5. 失败 → 这一行显示错误文字，按钮恢复
+6. 鼠标在表格内时，行的成员和顺序冻结（单元格数值照常更新），已取关的行原地变灰显示"已取关"；鼠标移出表格后再整体刷新，避免后台刷新导致行位移、点错账号
 
 ## 5. 面板界面
 
@@ -301,6 +306,7 @@ interface ScanProgress {
 | 取关失败 | 接口返回错误 | 这一行显示原因，按钮恢复 |
 | 接口字段变化 | `parse` 发现必需字段（`uid`、`sec_uid`）缺失 | 跳过该条并计数；单页超过一半解析失败时暂停，并提示"数据格式异常，可能是抖音改版" |
 | bridge 超时 | 15 秒没有回复 | 按单次请求失败处理 |
+| 同时打开多个抖音标签页 | `jobLock` 被其他标签页持有且未过期 | 只有持有租约的标签页运行任务；其他标签页显示"任务正在另一个标签页运行"；持有者的 tick 或看门狗发现租约被别人拿走时自行停下，不再写任务数据 |
 
 **当前用户 ID 的获取**：关注列表请求需要 `user_id` 和 `sec_user_id`。插件由 `page-api` 调用 `GET /aweme/v1/web/user/profile/self/` 获取（页面加载时本来就会请求这个接口），不依赖页面 DOM。
 

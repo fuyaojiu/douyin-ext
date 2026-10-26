@@ -2,22 +2,28 @@ import { useEffect, useState } from 'preact/hooks';
 import type { JobKind, ScanProgress, SyncProgress } from '../../shared/types';
 import { COPY } from '../../shared/copy';
 import { ApiError } from '../douyin-api';
+import type { LockRecord } from '../lease';
 import { useDeps, useSubscribe } from './context';
 import { formatEta, formatSince } from './format';
 
 type Login = 'checking' | 'ok' | 'no';
-interface Stored { sync: SyncProgress | null; scan: ScanProgress | null; userCount: number }
+
+// 别的标签页持有租约时，每隔几秒复查一次它是否已过期
+const FOREIGN_LOCK_POLL_MS = 5000;
 
 const isLive = (p: { status: string } | null) => p !== null && (p.status === 'running' || p.status === 'paused');
 
 export function Toolbar() {
-  const { api, store, syncJob, scanJob, runner, now } = useDeps();
+  const { api, store, syncJob, scanJob, runner, lease, now } = useDeps();
   useSubscribe(runner.subscribe);
   useSubscribe(syncJob.subscribe);
   useSubscribe(scanJob.subscribe);
 
   const [login, setLogin] = useState<Login>('checking');
-  const [stored, setStored] = useState<Stored>({ sync: null, scan: null, userCount: 0 });
+  const [storedSync, setStoredSync] = useState<SyncProgress | null>(null);
+  const [storedScan, setStoredScan] = useState<ScanProgress | null>(null);
+  const [userCount, setUserCount] = useState(0);
+  const [lock, setLock] = useState<LockRecord | null>(null);
   const [, setTick] = useState(0);
 
   useEffect(() => {
@@ -28,16 +34,30 @@ export function Toolbar() {
     );
   }, [api]);
 
+  // 只读小键：进度、账号数、租约；不在这里读整份 users
   useEffect(() => {
-    const load = async () => {
-      const [sync, scan, users] = await Promise.all([store.getSyncProgress(), store.getScanProgress(), store.getUsers()]);
-      setStored({ sync, scan, userCount: Object.keys(users).length });
-    };
-    void load();
+    const loadSync = () => void store.getSyncProgress().then(setStoredSync);
+    const loadScan = () => void store.getScanProgress().then(setStoredScan);
+    const loadMeta = () => void store.getUsersMeta().then((m) => setUserCount(m?.count ?? 0));
+    const loadLock = () => void lease.peek().then(setLock);
+    loadSync();
+    loadScan();
+    loadMeta();
+    loadLock();
     return store.onChanged((keys) => {
-      if (keys.some((k) => k === 'users' || k === 'syncProgress' || k === 'scanProgress')) void load();
+      if (keys.includes('syncProgress')) loadSync();
+      if (keys.includes('scanProgress')) loadScan();
+      if (keys.includes('usersMeta')) loadMeta();
+      if (keys.includes('jobLock')) loadLock();
     });
-  }, [store]);
+  }, [store, lease]);
+
+  const foreign = lock !== null && lock.owner !== lease.owner;
+  useEffect(() => {
+    if (!foreign) return;
+    const id = setInterval(() => void lease.peek().then(setLock), FOREIGN_LOCK_POLL_MS);
+    return () => clearInterval(id);
+  }, [foreign, lease]);
 
   const state = runner.state();
 
@@ -49,35 +69,34 @@ export function Toolbar() {
   }, [state.status]);
 
   const nowSec = Math.floor(now() / 1000);
-  const sync = syncJob.snapshot() ?? stored.sync;
-  const scan = scanJob.snapshot() ?? stored.scan;
+  const sync = syncJob.snapshot() ?? storedSync;
+  const scan = scanJob.snapshot() ?? storedScan;
   const busy = state.status === 'running' || state.status === 'waiting';
   const activeKind = busy ? state.kind : null;
-  const disabled = login !== 'ok' || busy;
+  const disabled = login !== 'ok' || busy || foreign;
 
-  const start = async (kind: JobKind) => {
-    await (kind === 'sync' ? syncJob : scanJob).prepare();
-    runner.run(kind);
-  };
+  // runner.run 会先拿租约再 prepare；拿不到时什么都不改，提示由租约状态显示
+  const start = (kind: JobKind) => void runner.run(kind);
 
   const syncText =
     activeKind === 'sync' || isLive(sync)
       ? `${activeKind === 'sync' ? '同步中' : '已暂停'} ${sync?.fetched ?? 0}/${sync?.total ?? '?'}`
       : sync?.status === 'done' && sync.finishedAt
-        ? `已同步 ${stored.userCount} · ${formatSince(sync.finishedAt, nowSec)}`
+        ? `已同步 ${userCount} · ${formatSince(sync.finishedAt, nowSec)}`
         : '尚未同步';
 
   const scanText = scan && (activeKind === 'scan' || isLive(scan)) ? `${scan.done}/${scan.total} · 预计剩余 ${formatEta(scan.total - scan.done)}` : null;
 
   // 页面刷新后 runner 是 idle，但存储里还有没跑完的任务
-  const resume = state.status === 'idle' ? (isLive(sync) ? 'sync' : isLive(scan) ? 'scan' : null) : null;
+  const resume = state.status === 'idle' && !foreign ? (isLive(sync) ? 'sync' : isLive(scan) ? 'scan' : null) : null;
 
   return (
     <section class="dyfm-toolbar">
       {login === 'no' && <p class="dyfm-alert">{COPY.notLoggedIn}</p>}
+      {foreign && <p class="dyfm-notice">{COPY.otherTab}</p>}
 
       <div class="dyfm-row">
-        <button class="dyfm-btn dyfm-btn-primary" disabled={disabled} onClick={() => void start('sync')}>
+        <button class="dyfm-btn dyfm-btn-primary" disabled={disabled} onClick={() => start('sync')}>
           同步列表
         </button>
         <span class="dyfm-status">{syncText}</span>
@@ -89,7 +108,7 @@ export function Toolbar() {
             暂停
           </button>
         ) : (
-          <button class="dyfm-btn" disabled={disabled} onClick={() => void start('scan')}>
+          <button class="dyfm-btn" disabled={disabled} onClick={() => start('scan')}>
             {state.status === 'paused' && state.kind === 'scan' ? '继续扫描' : '开始扫描活跃度'}
           </button>
         )}
@@ -98,10 +117,10 @@ export function Toolbar() {
 
       {state.status === 'waiting' && <p class="dyfm-notice">{COPY.waiting(Math.max(0, Math.ceil((state.retryAt - now()) / 1000)))}</p>}
 
-      {state.status === 'paused' && state.message && (
+      {state.status === 'paused' && state.message && !foreign && (
         <p class="dyfm-alert">
           {state.message}
-          <button class="dyfm-btn dyfm-btn-small" disabled={login !== 'ok'} onClick={() => void start(state.kind)}>
+          <button class="dyfm-btn dyfm-btn-small" disabled={login !== 'ok'} onClick={() => start(state.kind)}>
             继续
           </button>
         </p>
@@ -110,7 +129,7 @@ export function Toolbar() {
       {resume && (
         <p class="dyfm-notice">
           {resume === 'sync' ? COPY.resumeSync(sync!.fetched, sync!.total) : COPY.resumeScan(scan!.done, scan!.total)}
-          <button class="dyfm-btn dyfm-btn-small" disabled={login !== 'ok'} onClick={() => void start(resume)}>
+          <button class="dyfm-btn dyfm-btn-small" disabled={login !== 'ok'} onClick={() => start(resume)}>
             继续
           </button>
         </p>

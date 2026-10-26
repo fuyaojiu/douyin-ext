@@ -17,6 +17,8 @@ export function createSyncJob(deps: { api: DouyinApi; store: Store; now: () => n
   const listeners = new Set<() => void>();
   let progress: SyncProgress | null = null;
   let self: SelfInfo | null = null;
+  // 上一次完整快照的账号数，用来识别风控返回的假空页
+  let baseline = 0;
 
   async function save(p: SyncProgress) {
     progress = p;
@@ -25,6 +27,7 @@ export function createSyncJob(deps: { api: DouyinApi; store: Store; now: () => n
   }
 
   async function prepare() {
+    baseline = (await store.getUsersMeta())?.count ?? 0;
     const stored = await store.getSyncProgress();
     if (stored && (stored.status === 'running' || stored.status === 'paused')) {
       await save({ ...stored, status: 'running' });
@@ -45,7 +48,9 @@ export function createSyncJob(deps: { api: DouyinApi; store: Store; now: () => n
       if (raw.length - users.length > raw.length / 2) return { kind: 'fatal', message: COPY.formatError };
 
       const isLast = !page.hasMore || raw.length === 0;
-      if (raw.length === 0 && page.total !== null && p.fetched < page.total * MIN_COMPLETE_RATIO) return { kind: 'retry' };
+      // 空页的 total 不可信：以前面各页给出的 total 为准；第一页就空时参考上一次快照的数量
+      const expected = p.pages === 0 ? Math.max(page.total ?? 0, baseline) : Math.max(p.total ?? 0, page.total ?? 0);
+      if (raw.length === 0 && p.fetched < expected * MIN_COMPLETE_RATIO) return { kind: 'retry' };
       if (!isLast && page.nextOffset <= p.nextOffset) return { kind: 'fatal', message: COPY.formatError };
 
       if (raw.length > 0) await store.putSyncPage(p.pages, users);
@@ -53,15 +58,22 @@ export function createSyncJob(deps: { api: DouyinApi; store: Store; now: () => n
         ...p,
         nextOffset: page.nextOffset,
         fetched: p.fetched + users.length,
-        total: page.total,
+        total: page.total ?? p.total,
         pages: p.pages + (raw.length > 0 ? 1 : 0),
       };
       if (!isLast) {
         await save(next);
         return { kind: 'continue' };
       }
-      await store.commitSync();
-      await save({ ...next, status: 'done', finishedAt: nowSec() });
+      const done: SyncProgress = { ...next, status: 'done', finishedAt: nowSec() };
+      if ((await store.commitSync(next.pages, done)) === null) {
+        // 页数据被别处删掉（例如另一个标签页已提交）：放弃这一轮，不写残缺快照
+        await store.clearSyncPages();
+        await save({ status: 'idle', nextOffset: 0, fetched: 0, total: null, pages: 0, startedAt: nowSec() });
+        return { kind: 'fatal', message: COPY.syncIncomplete };
+      }
+      progress = done;
+      for (const fn of listeners) fn();
       return { kind: 'done' };
     } catch (e) {
       if (!(e instanceof ApiError)) throw e;

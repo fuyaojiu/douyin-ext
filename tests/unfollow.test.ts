@@ -51,3 +51,10 @@ it('api error is reported and not marked', async () => {
   expect(await u.unfollow(makeUser({ uid: 'a' }))).toEqual({ ok: false, reason: 'error', message: '取关失败' });
   expect(await store.getUnfollowed()).toEqual(new Set());
 });
+
+it('refuses while a sync is running, without sending a request', async () => {
+  const blocked = createUnfollower({ api, store, now: () => t, blocked: async () => '同步进行中，暂时不能取关' });
+  expect(await blocked.unfollow(makeUser({ uid: 'a' }))).toEqual({ ok: false, reason: 'blocked', message: '同步进行中，暂时不能取关' });
+  expect(unfollow).not.toHaveBeenCalled();
+  expect(await store.getUnfollowed()).toEqual(new Set());
+});

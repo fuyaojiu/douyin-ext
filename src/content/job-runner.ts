@@ -1,10 +1,13 @@
 import type { Job, JobKind, StepOutcome } from '../shared/types';
 import type { TickReply } from '../shared/messages';
 import { COPY } from '../shared/copy';
+import type { JobLease } from './lease';
 
 export const JOB_INTERVALS: Record<JobKind, number> = { sync: 1000, scan: 2000 };
 export const BACKOFF_MS = [30000, 60000, 120000] as const;
 export const WATCHDOG_MS = 90000;
+// 租约有效期；运行中每个 tick 检查一次，剩余不足一半时续期
+export const LEASE_MS = 30000;
 
 export type RunnerState =
   | { status: 'idle' }
@@ -18,7 +21,8 @@ export interface RunnerRuntime {
 }
 
 export interface JobRunner {
-  run(kind: JobKind): void;
+  // 别的标签页正在跑任务时返回 false，且不动当前任务的数据
+  run(kind: JobKind): Promise<boolean>;
   pause(): Promise<void>;
   handleTick(kind: JobKind): Promise<TickReply>;
   state(): RunnerState;
@@ -29,12 +33,13 @@ export interface JobRunner {
 // （service worker 空闲约 30 秒会被回收，长等待放在页面定时器里才可靠）
 export function createJobRunner(deps: {
   jobs: Record<JobKind, Job>;
+  lease: JobLease;
   runtime: RunnerRuntime;
   timers: { set(fn: () => void, ms: number): unknown; clear(h: unknown): void };
   now: () => number;
   intervals?: Record<JobKind, number>;
 }): JobRunner {
-  const { jobs, runtime, timers } = deps;
+  const { jobs, lease, runtime, timers } = deps;
   const intervals = deps.intervals ?? JOB_INTERVALS;
   const listeners = new Set<() => void>();
   let state: RunnerState = { status: 'idle' };
@@ -61,10 +66,16 @@ export function createJobRunner(deps: {
     clearWatchdog();
     watchdog = timers.set(() => {
       watchdog = null;
-      if (state.status === 'running' && state.kind === kind) {
+      if (state.status !== 'running' || state.kind !== kind) return;
+      void holdLease(kind).then((held) => {
+        if (state.status !== 'running' || state.kind !== kind) return;
+        if (!held) {
+          void yieldToOtherTab(kind);
+          return;
+        }
         runtime.start(kind, intervals[kind]);
         armWatchdog(kind);
-      }
+      });
     }, WATCHDOG_MS);
   }
 
@@ -74,14 +85,35 @@ export function createJobRunner(deps: {
     armWatchdog(kind);
   }
 
+  // 租约还在自己手里（必要时续期）返回 true；被别的标签页占了返回 false
+  async function holdLease(kind: JobKind, untilMs = deps.now() + LEASE_MS): Promise<boolean> {
+    const lock = await lease.peek();
+    if (lock && lock.owner !== lease.owner) return false;
+    if (lock && lock.expiresAt >= untilMs - LEASE_MS / 2) return true;
+    return lease.acquire(kind, untilMs);
+  }
+
   async function stopWith(kind: JobKind, message?: string) {
     clearWatchdog();
     await jobs[kind].pause();
+    await lease.release();
     setState(message === undefined ? { status: 'paused', kind } : { status: 'paused', kind, message });
+  }
+
+  // 别的标签页接手了：不再碰任务数据（进度由对方维护），只把自己停下
+  async function yieldToOtherTab(kind: JobKind) {
+    clearWatchdog();
+    clearBackoff();
+    runtime.stop();
+    setState({ status: 'paused', kind, message: COPY.otherTab });
   }
 
   async function handleTick(kind: JobKind): Promise<TickReply> {
     if (state.status !== 'running' || state.kind !== kind) return 'stop';
+    if (!(await holdLease(kind))) {
+      await yieldToOtherTab(kind);
+      return 'stop';
+    }
     armWatchdog(kind);
     let outcome: StepOutcome;
     try {
@@ -99,6 +131,7 @@ export function createJobRunner(deps: {
       case 'done':
         failures = 0;
         clearWatchdog();
+        await lease.release();
         setState({ status: 'idle' });
         return 'stop';
       case 'retry': {
@@ -109,7 +142,10 @@ export function createJobRunner(deps: {
           return 'stop';
         }
         const wait = BACKOFF_MS[failures - 1];
-        setState({ status: 'waiting', kind, retryAt: deps.now() + wait });
+        const retryAt = deps.now() + wait;
+        // 等待期间没有 tick，提前把租约续到重试之后，别的标签页不能趁机接手
+        await lease.acquire(kind, retryAt + LEASE_MS);
+        setState({ status: 'waiting', kind, retryAt });
         backoffTimer = timers.set(() => {
           backoffTimer = null;
           enterRunning(kind);
@@ -123,17 +159,22 @@ export function createJobRunner(deps: {
   }
 
   return {
-    run(kind) {
+    async run(kind) {
+      if (!(await holdLease(kind))) return false;
       clearBackoff();
       failures = 0;
+      await jobs[kind].prepare();
       enterRunning(kind);
+      return true;
     },
     async pause() {
       const s = state;
       runtime.stop();
       clearBackoff();
       clearWatchdog();
-      if (s.status !== 'idle') await stopWith(s.kind);
+      if (s.status === 'idle') return;
+      if (s.status === 'paused' && s.message === COPY.otherTab) return;
+      await stopWith(s.kind);
     },
     handleTick,
     state: () => state,

@@ -279,15 +279,15 @@
   left: 0;
   right: 0;
   border-bottom: 1px solid rgba(46, 49, 64, 0.6);
-  transition: opacity 300ms ease;
+  transition: opacity 200ms ease;
 }
 
 .dyfm-tr:hover {
   background: var(--surface);
 }
 
-.dyfm-fade {
-  opacity: 0;
+.dyfm-gone {
+  opacity: 0.4;
 }
 
 .dyfm-td {

@@ -2,11 +2,15 @@ import type { ActivityRecord, FollowUser, ScanProgress, SyncProgress } from '../
 import type { StorageAreaLike, StorageChangeSource } from '../shared/memory-storage';
 import type { Filters } from './filter';
 
+export interface UsersMeta { count: number; committedAt: number }
+
 export interface Store {
   getUsers(): Promise<Record<string, FollowUser>>;
+  getUsersMeta(): Promise<UsersMeta | null>;
   putSyncPage(index: number, users: FollowUser[]): Promise<void>;
   clearSyncPages(): Promise<void>;
-  commitSync(): Promise<number>;
+  // 页 0..pages-1 必须都在，否则返回 null 且不改快照；快照、进度、元数据一次写入
+  commitSync(pages: number, finalProgress: SyncProgress): Promise<number | null>;
   getActivity(): Promise<Record<string, ActivityRecord>>;
   putActivity(records: ActivityRecord[]): Promise<void>;
   getSyncProgress(): Promise<SyncProgress | null>;
@@ -41,21 +45,32 @@ export function createStore(area: StorageAreaLike, changes?: StorageChangeSource
 
   return {
     getUsers: async () => (await read<Record<string, FollowUser>>('users')) ?? {},
+    getUsersMeta: () => read<UsersMeta>('usersMeta'),
     putSyncPage: (index, users) => write(PAGE_PREFIX + index, users),
     async clearSyncPages() {
       const { keys } = await pageKeys();
       if (keys.length) await area.remove(keys);
     },
-    async commitSync() {
+    async commitSync(pages, finalProgress) {
       const { keys, all } = await pageKeys();
       const users: Record<string, FollowUser> = {};
-      for (const k of keys) for (const u of all[k] as FollowUser[]) users[u.uid] = u;
-      await write('users', users);
-      if (keys.length) await area.remove(keys);
+      for (let i = 0; i < pages; i++) {
+        const page = all[PAGE_PREFIX + i] as FollowUser[] | undefined;
+        if (!page) return null;
+        for (const u of page) users[u.uid] = u;
+      }
+      const count = Object.keys(users).length;
+      const items: Record<string, unknown> = {
+        users,
+        syncProgress: finalProgress,
+        usersMeta: { count, committedAt: finalProgress.finishedAt ?? finalProgress.startedAt } satisfies UsersMeta,
+      };
       const unfollowed = await getUnfollowed();
       const stillGone = [...unfollowed].filter((uid) => !(uid in users));
-      if (stillGone.length !== unfollowed.size) await write('unfollowed', stillGone);
-      return Object.keys(users).length;
+      if (stillGone.length !== unfollowed.size) items.unfollowed = stillGone;
+      await area.set(items);
+      if (keys.length) await area.remove(keys);
+      return count;
     },
     getActivity: async () => (await read<Record<string, ActivityRecord>>('activity')) ?? {},
     async putActivity(records) {

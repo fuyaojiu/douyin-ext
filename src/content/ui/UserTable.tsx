@@ -4,6 +4,7 @@ import type { Row, Sort, SortKey } from '../filter';
 import type { UnfollowResult } from '../unfollow';
 import { formatActivity, formatCount } from './format';
 import { visibleRange } from './virtual';
+import { freezeRows } from './freeze';
 
 const ROW_HEIGHT = 56;
 const OVERSCAN = 8;
@@ -29,15 +30,18 @@ export function UserTable(props: {
   onSort: (key: SortKey) => void;
   nowSec: number;
   scanningUid: string | null;
-  fading: Set<string>;
+  unfollowed: Set<string>;
   resetKey: string;
   onUnfollow: (user: FollowUser) => Promise<UnfollowResult>;
 }) {
-  const { rows, sort, onSort, nowSec, scanningUid, fading, resetKey, onUnfollow } = props;
+  const { rows, sort, onSort, nowSec, scanningUid, unfollowed, resetKey, onUnfollow } = props;
   const scroller = useRef<HTMLDivElement>(null);
   const [scrollTop, setScrollTop] = useState(0);
   const [viewport, setViewport] = useState(600);
   const [rowStatus, setRowStatus] = useState<Record<string, RowStatus>>({});
+  // 鼠标在表格里时冻结行的成员和顺序，移出后再整体刷新
+  const [frozen, setFrozen] = useState<Row[] | null>(null);
+  const display = frozen ? freezeRows(frozen, rows) : rows.map((r) => ({ ...r, gone: false }));
 
   useEffect(() => {
     const el = scroller.current;
@@ -53,7 +57,7 @@ export function UserTable(props: {
     setScrollTop(0);
   }, [resetKey]);
 
-  const { start, end } = visibleRange({ scrollTop, viewportHeight: viewport, rowHeight: ROW_HEIGHT, total: rows.length, overscan: OVERSCAN });
+  const { start, end } = visibleRange({ scrollTop, viewportHeight: viewport, rowHeight: ROW_HEIGHT, total: display.length, overscan: OVERSCAN });
 
   const click = async (user: FollowUser) => {
     setRowStatus((s) => ({ ...s, [user.uid]: { status: 'pending' } }));
@@ -67,7 +71,7 @@ export function UserTable(props: {
   };
 
   return (
-    <div class="dyfm-table" role="table">
+    <div class="dyfm-table" role="table" onPointerEnter={() => setFrozen(rows)} onPointerLeave={() => setFrozen(null)}>
       <div class="dyfm-thead" role="row">
         {COLUMNS.map(({ key, label }) => (
           <div
@@ -81,14 +85,14 @@ export function UserTable(props: {
         ))}
       </div>
       <div class="dyfm-scroll" ref={scroller} onScroll={(e) => setScrollTop(e.currentTarget.scrollTop)}>
-        <div style={{ height: `${rows.length * ROW_HEIGHT}px`, position: 'relative' }}>
-          {rows.slice(start, end).map(({ user, activity }, i) => {
+        <div style={{ height: `${display.length * ROW_HEIGHT}px`, position: 'relative' }}>
+          {display.slice(start, end).map(({ user, activity, gone }, i) => {
             const st = rowStatus[user.uid];
             return (
               <div
                 key={user.uid}
                 role="row"
-                class={fading.has(user.uid) ? 'dyfm-tr dyfm-fade' : 'dyfm-tr'}
+                class={gone ? 'dyfm-tr dyfm-gone' : 'dyfm-tr'}
                 style={{ top: `${(start + i) * ROW_HEIGHT}px`, height: `${ROW_HEIGHT}px` }}
               >
                 <div class="dyfm-td">
@@ -108,8 +112,8 @@ export function UserTable(props: {
                 <div class="dyfm-td dyfm-num">{formatCount(user.totalFavorited)}</div>
                 <div class="dyfm-td">{formatActivity(activity, user, nowSec, scanningUid)}</div>
                 <div class="dyfm-td dyfm-action">
-                  <button class="dyfm-btn dyfm-btn-small" disabled={st?.status === 'pending' || fading.has(user.uid)} onClick={() => void click(user)}>
-                    {st?.status === 'pending' ? '取关中…' : '取关'}
+                  <button class="dyfm-btn dyfm-btn-small" disabled={gone || st?.status === 'pending'} onClick={() => void click(user)}>
+                    {gone ? (unfollowed.has(user.uid) ? '已取关' : '已移出') : st?.status === 'pending' ? '取关中…' : '取关'}
                   </button>
                   {st?.status === 'error' && <span class="dyfm-error">{st.message}</span>}
                 </div>

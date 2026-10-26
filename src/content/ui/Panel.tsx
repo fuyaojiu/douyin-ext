@@ -8,7 +8,6 @@ import { UserTable } from './UserTable';
 
 interface Data { users: FollowUser[]; activity: Record<string, ActivityRecord>; unfollowed: Set<string> }
 
-const FADE_MS = 300;
 const SAVE_DEBOUNCE_MS = 300;
 const TOAST_MS = 2000;
 
@@ -20,22 +19,23 @@ export function Panel() {
   const [filters, setFilters] = useState<Filters>(DEFAULT_FILTERS);
   const [filtersLoaded, setFiltersLoaded] = useState(false);
   const [sort, setSort] = useState<Sort>(DEFAULT_SORT);
-  const [fading, setFading] = useState<Set<string>>(new Set());
   const [toast, setToast] = useState<string | null>(null);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
   useEffect(() => {
-    const load = async () => {
-      const [users, activity, unfollowed] = await Promise.all([store.getUsers(), store.getActivity(), store.getUnfollowed()]);
-      setData({ users: Object.values(users), activity, unfollowed });
-    };
-    void load();
+    void Promise.all([store.getUsers(), store.getActivity(), store.getUnfollowed()]).then(([users, activity, unfollowed]) =>
+      setData({ users: Object.values(users), activity, unfollowed }),
+    );
     void store.getFilters().then((f) => {
       if (f) setFilters(f);
       setFiltersLoaded(true);
     });
+    // 只重读变化了的那一项；users 约 5MB，只在同步提交时才重读
+    const patch = (part: Partial<Data>) => setData((d) => (d ? { ...d, ...part } : d));
     return store.onChanged((keys) => {
-      if (keys.some((k) => k === 'users' || k === 'activity' || k === 'unfollowed')) void load();
+      if (keys.includes('users')) void store.getUsers().then((u) => patch({ users: Object.values(u) }));
+      if (keys.includes('activity')) void store.getActivity().then((activity) => patch({ activity }));
+      if (keys.includes('unfollowed')) void store.getUnfollowed().then((unfollowed) => patch({ unfollowed }));
     });
   }, [store]);
 
@@ -48,12 +48,10 @@ export function Panel() {
   // 按分钟取整，避免每次重渲染都重新筛选 1 万行
   const nowSec = Math.floor(now() / 60000) * 60;
 
-  const rows = useMemo(() => {
-    if (!data) return [];
-    // 刚取关的行先留着做淡出动画
-    const hidden = new Set([...data.unfollowed].filter((uid) => !fading.has(uid)));
-    return sortRows(applyFilters(buildRows(data.users, data.activity, hidden), filters, nowSec), sort);
-  }, [data, filters, sort, fading, nowSec]);
+  const rows = useMemo(
+    () => (data ? sortRows(applyFilters(buildRows(data.users, data.activity, data.unfollowed), filters, nowSec), sort) : []),
+    [data, filters, sort, nowSec],
+  );
 
   const onSort = (key: SortKey) =>
     setSort((s) => (s.key === key ? { key, dir: s.dir === 'asc' ? 'desc' : 'asc' } : { key, dir: key === 'nickname' ? 'asc' : 'desc' }));
@@ -66,16 +64,8 @@ export function Panel() {
 
   const onUnfollow = async (user: FollowUser) => {
     const res = await unfollower.unfollow(user);
-    if (res.ok) {
-      setFading((s) => new Set(s).add(user.uid));
-      setTimeout(() => setFading((s) => {
-        const next = new Set(s);
-        next.delete(user.uid);
-        return next;
-      }), FADE_MS);
-    } else if (res.reason === 'too_fast') {
-      showToast(COPY.tooFast);
-    }
+    if (!res.ok && res.reason === 'too_fast') showToast(COPY.tooFast);
+    if (!res.ok && res.reason === 'blocked') showToast(res.message);
     return res;
   };
 
@@ -96,7 +86,7 @@ export function Panel() {
           onSort={onSort}
           nowSec={nowSec}
           scanningUid={scanJob.current()}
-          fading={fading}
+          unfollowed={data.unfollowed}
           resetKey={JSON.stringify([filters, sort])}
           onUnfollow={onUnfollow}
         />

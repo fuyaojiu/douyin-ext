@@ -13,7 +13,7 @@ let job: ScanJob;
 
 async function setUsers(uids: string[]) {
   await store.putSyncPage(0, uids.map((uid) => makeUser({ uid })));
-  await store.commitSync();
+  await store.commitSync(1, { status: 'done', nextOffset: 0, fetched: uids.length, total: uids.length, pages: 1, startedAt: 1, finishedAt: 1 });
 }
 
 beforeEach(async () => {
@@ -47,12 +47,14 @@ it('success records the newest create_time and flushes every 10', async () => {
   expect(act.u0).toEqual({ uid: 'u0', lastPostAt: 1790000000, checkedAt: 1793000000 });
 });
 
-it('empty result records null', async () => {
+it('an empty post list for an account that has works is a soft failure, never "no works"', async () => {
   await setUsers(['a']);
   api.posts['S-a'] = [];
   await job.prepare();
+  expect(await job.step()).toEqual({ kind: 'continue' });
+  expect(job.snapshot()).toMatchObject({ queue: ['a'], failures: { a: 1 }, done: 0 });
   expect(await job.step()).toEqual({ kind: 'done' });
-  expect((await store.getActivity()).a.lastPostAt).toBeNull();
+  expect(await store.getActivity()).toEqual({});
   expect(await store.getScanProgress()).toMatchObject({ status: 'done', done: 1 });
 });
 
