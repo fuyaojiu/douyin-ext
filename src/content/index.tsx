@@ -2,6 +2,7 @@
 import type { JobStartMessage, JobStopMessage, JobTickMessage } from '../shared/messages';
 import { createBridge } from './bridge';
 import { createAppDeps } from './deps';
+import { mountPanel } from './ui/mount';
 
 const bridge = createBridge({
   post: (msg) => window.postMessage(msg, location.origin),
@@ -29,3 +30,5 @@ chrome.runtime.onMessage.addListener((msg: JobTickMessage, _sender, sendResponse
   deps.runner.handleTick(msg.kind).then(sendResponse);
   return true;
 });
+
+mountPanel(deps);
