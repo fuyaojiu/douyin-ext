@@ -58,6 +58,8 @@ export function parseUser(raw: unknown, syncedAt: number): FollowUser | null {
     secondaryText: str(secondary.secondary_information_text),
     isPrivate: raw.secret === 1,
     isLive: raw.live_status === 1,
+    // 粉丝列表实测互关为 follow_status 2 + follower_status 1；任一成立即算互关
+    isMutual: raw.follower_status === 1 || raw.follow_status === 2,
     state: stateOf(raw),
     syncedAt,
   };

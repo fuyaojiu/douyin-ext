@@ -10,7 +10,7 @@ const f = (over: Partial<Filters>): Filters => ({ ...DEFAULT_FILTERS, ...over })
 
 it('buildRows drops unfollowed and attaches activity', () => {
   const rows = buildRows([makeUser({ uid: 'a', awemeCount: 0 }), makeUser({ uid: 'b' })], {}, new Set(['b']));
-  expect(rows.map((r) => [r.user.uid, r.activity.kind])).toEqual([['a', 'none']]);
+  expect(rows.map((r) => [r.user.uid, r.activity.kind])).toEqual([['a', 'unknown']]);
 });
 
 it('state filter', () => {
@@ -49,4 +49,25 @@ it('lastPost sort keeps rows without known time last in both directions', () => 
   const rows = [row({ uid: 'u' }), row({ uid: 'k1' }, { kind: 'known', at: 10, source: 'scan' }), row({ uid: 'n' }, { kind: 'none' }), row({ uid: 'k2' }, { kind: 'known', at: 20, source: 'scan' })];
   expect(sortRows(rows, { key: 'lastPost', dir: 'desc' }).map((r) => r.user.uid)).toEqual(['k2', 'k1', 'u', 'n']);
   expect(sortRows(rows, { key: 'lastPost', dir: 'asc' }).map((r) => r.user.uid)).toEqual(['k1', 'k2', 'u', 'n']);
+});
+
+it('relation filter separates mutual and one-way follows', () => {
+  const rows = [row({ uid: 'm', isMutual: true }), row({ uid: 'o' })];
+  expect(applyFilters(rows, f({ relation: 'mutual' }), NOW).map((r) => r.user.uid)).toEqual(['m']);
+  expect(applyFilters(rows, f({ relation: 'oneWay' }), NOW).map((r) => r.user.uid)).toEqual(['o']);
+  expect(applyFilters(rows, f({ relation: 'all' }), NOW).map((r) => r.user.uid)).toEqual(['m', 'o']);
+});
+
+it('sorting by mutual puts mutual follows first when descending', () => {
+  const rows = [row({ uid: 'o1' }), row({ uid: 'm', isMutual: true }), row({ uid: 'o2' })];
+  expect(sortRows(rows, { key: 'isMutual', dir: 'desc' }).map((r) => r.user.uid)).toEqual(['m', 'o1', 'o2']);
+});
+
+it('snapshots synced before the mutual flag existed count as one-way, and old saved filters without relation show everyone', () => {
+  const legacy = row({ uid: 'old' });
+  delete (legacy.user as Partial<FollowUser>).isMutual;
+  expect(applyFilters([legacy], f({ relation: 'oneWay' }), NOW).map((r) => r.user.uid)).toEqual(['old']);
+  const savedBeforeRelation = { ...DEFAULT_FILTERS } as Partial<Filters>;
+  delete savedBeforeRelation.relation;
+  expect(applyFilters([legacy], savedBeforeRelation as Filters, NOW).map((r) => r.user.uid)).toEqual(['old']);
 });

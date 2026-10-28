@@ -3,21 +3,24 @@ import { deriveActivity, type Activity } from './activity';
 
 export interface Range { min: number | null; max: number | null }
 export type ActivityFilter = { mode: 'any' } | { mode: 'olderThan'; days: number } | { mode: 'unknown' };
+export type RelationFilter = 'all' | 'mutual' | 'oneWay';
 export interface Filters {
   state: 'all' | AccountState;
+  relation: RelationFilter;
   activity: ActivityFilter;
   followers: Range;
   aweme: Range;
   favorited: Range;
   privateOnly: boolean;
 }
-export type SortKey = 'nickname' | 'state' | 'followerCount' | 'awemeCount' | 'totalFavorited' | 'lastPost';
+export type SortKey = 'nickname' | 'state' | 'isMutual' | 'followerCount' | 'awemeCount' | 'totalFavorited' | 'lastPost';
 export interface Sort { key: SortKey; dir: 'asc' | 'desc' }
 export interface Row { user: FollowUser; activity: Activity }
 
 const ANY: Range = { min: null, max: null };
 export const DEFAULT_FILTERS: Filters = {
   state: 'all',
+  relation: 'all',
   activity: { mode: 'any' },
   followers: ANY,
   aweme: ANY,
@@ -46,6 +49,8 @@ function matchesActivity(a: Activity, f: ActivityFilter, nowSec: number): boolea
 export function applyFilters(rows: Row[], f: Filters, nowSec: number): Row[] {
   return rows.filter(({ user, activity }) =>
     (f.state === 'all' || user.state === f.state) &&
+    // 旧快照没有 isMutual、旧筛选设置没有 relation：分别按"单向"和"全部"处理
+    ((f.relation ?? 'all') === 'all' || (f.relation === 'mutual') === Boolean(user.isMutual)) &&
     (!f.privateOnly || user.isPrivate) &&
     inRange(user.followerCount, f.followers) &&
     inRange(user.awemeCount, f.aweme) &&
@@ -62,6 +67,8 @@ function compare(a: Row, b: Row, key: SortKey): number {
       return a.user.nickname.localeCompare(b.user.nickname, 'zh');
     case 'state':
       return STATE_ORDER[a.user.state] - STATE_ORDER[b.user.state];
+    case 'isMutual':
+      return Number(Boolean(a.user.isMutual)) - Number(Boolean(b.user.isMutual));
     case 'lastPost':
       return (a.activity as { at: number }).at - (b.activity as { at: number }).at;
     default:

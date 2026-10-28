@@ -15,6 +15,7 @@ export function makeUser(overrides: Partial<FollowUser> = {}): FollowUser {
     secondaryText: '',
     isPrivate: false,
     isLive: false,
+    isMutual: false,
     state: 'normal',
     syncedAt: 1793000000,
     ...overrides,

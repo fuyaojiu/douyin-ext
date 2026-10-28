@@ -13,7 +13,7 @@ describe('parseUser', () => {
     expect(u).toMatchObject({
       uid: '1', secUid: 'S1', nickname: '甲', uniqueId: 'jia', avatar: 'https://a/1.jpg',
       followerCount: 24162, awemeCount: 3, totalFavorited: 109009, followingCount: 107,
-      secondaryText: '签名', state: 'normal', isPrivate: false, isLive: false, syncedAt: T,
+      secondaryText: '签名', state: 'normal', isPrivate: false, isLive: false, isMutual: false, syncedAt: T,
     });
     expect(u!.unseenLatestAt).toBeUndefined();
   });
@@ -28,6 +28,15 @@ describe('parseUser', () => {
 
   it('canceled wins over banned', () => {
     expect(parseUser(rawUser({ user_canceled: true, ban_user_functions: [18] }), T)!.state).toBe('canceled');
+  });
+
+  it.each([
+    [{ follow_status: 2, follower_status: 1 }, true],
+    [{ follow_status: 1, follower_status: 1 }, true],
+    [{ follow_status: 2, follower_status: 0 }, true],
+    [{ follow_status: 1, follower_status: 0 }, false],
+  ])('mutual follow from %j', (fields, mutual) => {
+    expect(parseUser(rawUser(fields), T)!.isMutual).toBe(mutual);
   });
 
   it('private and live flags', () => {

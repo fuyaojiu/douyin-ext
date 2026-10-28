@@ -23,6 +23,7 @@ function makeUsers(count: number, nowSec: number) {
     const isPrivate = i % 73 === 1 && (i - 1) / 73 < 131;
     const fans = Math.floor(10 ** (2 + rand() * 4.7));
     const aweme = banned || canceled ? 0 : rand() < 0.05 ? 0 : Math.floor(1 + rand() * 500);
+    const mutual = !banned && !canceled && i % 40 === 3;
     const unseen = !banned && !canceled && aweme > 0 && i % 2 === 0
       ? Array.from({ length: 1 + Math.floor(rand() * 3) }, (_, k) => idAt(nowSec - Math.floor(rand() * 20 * DAY), k))
       : null;
@@ -38,6 +39,8 @@ function makeUsers(count: number, nowSec: number) {
       following_count: Math.floor(rand() * 1000),
       secret: isPrivate ? 1 : 0,
       live_status: rand() < 0.03 ? 1 : 0,
+      follow_status: mutual ? 2 : 1,
+      follower_status: mutual ? 1 : 0,
       user_canceled: canceled,
       ban_user_functions: banned ? [30147, 18, 30135] : rand() < 0.1 ? [9] : [],
       not_seen_item_id_list_v2: unseen,

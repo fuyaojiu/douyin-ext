@@ -17,8 +17,8 @@ export function deriveActivity(user: FollowUser, record: ActivityRecord | undefi
   if (scanned !== null && (unseen === null || scanned > unseen)) return { kind: 'known', at: scanned, source: 'scan' };
   if (unseen !== null) return { kind: 'known', at: unseen, source: 'unseen' };
 
-  // 私密账号查不到作品不代表没有作品
-  if (!user.isPrivate && (user.awemeCount === 0 || record?.lastPostAt === null)) return { kind: 'none' };
+  // 列表作品数不含图文，为 0 也可能有图文；只有扫描确认没有作品才算"无作品"。私密账号查不到作品不代表没有作品
+  if (!user.isPrivate && record?.lastPostAt === null) return { kind: 'none' };
   return { kind: 'unknown' };
 }
 
@@ -31,7 +31,7 @@ export function buildScanQueue(
   const staleBefore = nowSec - SCAN_CACHE_TTL_SEC;
   return users
     .filter((u) => {
-      if (u.state !== 'normal' || u.awemeCount <= 0 || u.unseenLatestAt !== undefined || unfollowed.has(u.uid)) return false;
+      if (u.state !== 'normal' || u.unseenLatestAt !== undefined || unfollowed.has(u.uid)) return false;
       const record = activity[u.uid];
       return !record || record.checkedAt < staleBefore;
     })

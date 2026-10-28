@@ -27,7 +27,8 @@ export function Panel() {
       setData({ users: Object.values(users), activity, unfollowed }),
     );
     void store.getFilters().then((f) => {
-      if (f) setFilters(f);
+      // 旧版本保存的筛选可能缺新加的字段，用默认值补齐
+      if (f) setFilters({ ...DEFAULT_FILTERS, ...f });
       setFiltersLoaded(true);
     });
     // 只重读变化了的那一项；users 约 5MB，只在同步提交时才重读

@@ -7,12 +7,14 @@ export interface FollowUser {
   uniqueId: string;
   avatar: string;
   followerCount: number;
+  // 关注列表接口给的作品数：只算视频，不含图文（设计文档 §2.1），不能据此判断"无作品"
   awemeCount: number;
   totalFavorited: number;
   followingCount: number;
   secondaryText: string;
   isPrivate: boolean;
   isLive: boolean;
+  isMutual: boolean;
   state: AccountState;
   unseenLatestAt?: number;
   syncedAt: number;

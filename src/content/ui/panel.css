@@ -239,7 +239,7 @@
   min-height: 0;
   display: flex;
   flex-direction: column;
-  --cols: 48px minmax(180px, 2fr) 80px 90px 70px 90px 110px minmax(140px, 1fr);
+  --cols: 48px minmax(180px, 2fr) 80px 64px 90px 70px 90px 110px minmax(140px, 1fr);
 }
 
 .dyfm-thead,
@@ -348,6 +348,11 @@
 .dyfm-badge-banned {
   background: var(--accent-weak);
   color: var(--accent);
+}
+
+.dyfm-badge-mutual {
+  background: rgba(64, 156, 255, 0.16);
+  color: #6db3ff;
 }
 
 .dyfm-badge-canceled {

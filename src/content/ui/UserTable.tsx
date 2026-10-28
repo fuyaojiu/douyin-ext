@@ -9,12 +9,15 @@ import { freezeRows } from './freeze';
 const ROW_HEIGHT = 56;
 const OVERSCAN = 8;
 
-const COLUMNS: Array<{ key: SortKey | null; label: string }> = [
+const VIDEO_HINT = '关注列表只统计视频，不含图文';
+
+const COLUMNS: Array<{ key: SortKey | null; label: string; title?: string }> = [
   { key: null, label: '' },
   { key: 'nickname', label: '昵称' },
   { key: 'state', label: '状态' },
+  { key: 'isMutual', label: '互关' },
   { key: 'followerCount', label: '粉丝' },
-  { key: 'awemeCount', label: '作品' },
+  { key: 'awemeCount', label: '视频', title: VIDEO_HINT },
   { key: 'totalFavorited', label: '获赞' },
   { key: 'lastPost', label: '最近发布' },
   { key: null, label: '操作' },
@@ -73,9 +76,10 @@ export function UserTable(props: {
   return (
     <div class="dyfm-table" role="table" onPointerEnter={() => setFrozen(rows)} onPointerLeave={() => setFrozen(null)}>
       <div class="dyfm-thead" role="row">
-        {COLUMNS.map(({ key, label }) => (
+        {COLUMNS.map(({ key, label, title }) => (
           <div
             role="columnheader"
+            title={title}
             class={key ? 'dyfm-th dyfm-sortable' : 'dyfm-th'}
             onClick={key ? () => onSort(key) : undefined}
           >
@@ -107,6 +111,7 @@ export function UserTable(props: {
                 <div class="dyfm-td">
                   <span class={`dyfm-badge dyfm-badge-${user.state}`}>{STATE_LABEL[user.state]}</span>
                 </div>
+                <div class="dyfm-td">{user.isMutual ? <span class="dyfm-badge dyfm-badge-mutual">互关</span> : '—'}</div>
                 <div class="dyfm-td dyfm-num">{formatCount(user.followerCount)}</div>
                 <div class="dyfm-td dyfm-num">{formatCount(user.awemeCount)}</div>
                 <div class="dyfm-td dyfm-num">{formatCount(user.totalFavorited)}</div>

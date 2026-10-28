@@ -103,3 +103,16 @@ it('pause flushes pending records', async () => {
   expect(Object.keys(await store.getActivity())).toEqual(['a']);
   expect(await store.getScanProgress()).toMatchObject({ status: 'paused', queue: ['b', 'c'] });
 });
+
+it('an account with a zero list count gets scanned: image-only posts give a time, no posts give "no works"', async () => {
+  await store.putSyncPage(0, [makeUser({ uid: 'img', awemeCount: 0 }), makeUser({ uid: 'empty', awemeCount: 0 })]);
+  await store.commitSync(1, { status: 'done', nextOffset: 0, fetched: 2, total: 2, pages: 1, startedAt: 1, finishedAt: 1 });
+  api.posts['S-img'] = [1790000000];
+  api.posts['S-empty'] = [];
+  await job.prepare();
+  await job.step();
+  expect(await job.step()).toEqual({ kind: 'done' });
+  const act = await store.getActivity();
+  expect(act.img.lastPostAt).toBe(1790000000);
+  expect(act.empty.lastPostAt).toBeNull();
+});

@@ -8,6 +8,12 @@ const STATE_OPTIONS: Array<['all' | AccountState, string]> = [
   ['canceled', '注销'],
 ];
 
+const RELATION_OPTIONS: Array<[Filters['relation'], string]> = [
+  ['all', '全部'],
+  ['mutual', '只看互关'],
+  ['oneWay', '只看单向关注'],
+];
+
 const DEFAULT_DAYS = 180;
 
 // 空串或非数字视为不限
@@ -17,9 +23,9 @@ const toBound = (v: string): number | null => {
   return t === '' || !Number.isFinite(n) ? null : n;
 };
 
-function RangeInput({ label, value, onChange }: { label: string; value: Range; onChange: (r: Range) => void }) {
+function RangeInput({ label, title, value, onChange }: { label: string; title?: string; value: Range; onChange: (r: Range) => void }) {
   return (
-    <label class="dyfm-field">
+    <label class="dyfm-field" title={title}>
       <span>{label}</span>
       <input type="number" min="0" placeholder="最小" value={value.min ?? ''} onInput={(e) => onChange({ ...value, min: toBound(e.currentTarget.value) })} />
       <span class="dyfm-sep">~</span>
@@ -43,6 +49,15 @@ export function FilterBar({ filters, count, onChange, onReset }: { filters: Filt
         <span>状态</span>
         <select value={filters.state} onChange={(e) => set('state', e.currentTarget.value as Filters['state'])}>
           {STATE_OPTIONS.map(([v, text]) => (
+            <option value={v}>{text}</option>
+          ))}
+        </select>
+      </label>
+
+      <label class="dyfm-field">
+        <span>关系</span>
+        <select value={filters.relation} onChange={(e) => set('relation', e.currentTarget.value as Filters['relation'])}>
+          {RELATION_OPTIONS.map(([v, text]) => (
             <option value={v}>{text}</option>
           ))}
         </select>
@@ -75,7 +90,7 @@ export function FilterBar({ filters, count, onChange, onReset }: { filters: Filt
       </label>
 
       <RangeInput label="粉丝" value={filters.followers} onChange={(r) => set('followers', r)} />
-      <RangeInput label="作品" value={filters.aweme} onChange={(r) => set('aweme', r)} />
+      <RangeInput label="视频" title="关注列表只统计视频，不含图文" value={filters.aweme} onChange={(r) => set('aweme', r)} />
       <RangeInput label="获赞" value={filters.favorited} onChange={(r) => set('favorited', r)} />
 
       <label class="dyfm-field dyfm-check">
