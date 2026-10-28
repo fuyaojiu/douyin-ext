@@ -75,7 +75,7 @@ it('backs off 30s, 60s, 120s, then pauses with the risk message', async () => {
   }
   expect(await r.handleTick('scan')).toBe('stop');
   expect(jobs.scan.pause).toHaveBeenCalled();
-  expect(r.state()).toEqual({ status: 'paused', kind: 'scan', message: '抖音要求验证，请在页面上完成验证后点继续' });
+  expect(r.state()).toEqual({ status: 'paused', kind: 'scan', message: '抖音暂时限制了请求。如果页面弹出验证，请先完成；没有弹出就过段时间再点继续（可先打开抖音自己的关注列表，看是否已恢复）' });
 });
 
 it('a success resets the backoff level', async () => {
