@@ -53,7 +53,8 @@
 | `uid` / `sec_uid` | 用户 ID / 主页 URL 用的加密 ID |
 | `nickname` / `unique_id` | 昵称 / 抖音号 |
 | `avatar_thumb.url_list[0]` | 头像 |
-| `follower_count` / `aweme_count` / `total_favorited` / `following_count` | 粉丝 / 作品 / 获赞 / 关注数 |
+| `follower_count` / `aweme_count` / `total_favorited` / `following_count` | 粉丝 / **视频**数 / 获赞 / 关注数。`aweme_count` 只算视频、不含图文（`aweme_type: 68`）：2026-10-28 对比 19 个账号，列表值普遍小于主页作品数，只发图文的账号列表值为 0 |
+| `follow_status` / `follower_status` | 关注关系。粉丝列表实测互关账号为 `follow_status: 2` + `follower_status: 1`，单向关注为 `1` + `0`；插件按"`follower_status === 1` 或 `follow_status === 2`"判定互关 |
 | `secret` | 1 = 私密账号（实测 131 个） |
 | `live_status` | 1 = 正在直播 |
 | `user_canceled` | true = 已注销 |
@@ -89,6 +90,10 @@
 - 单次约 370KB、0.35 秒
 
 需要逐个查询的数量：约 4980 个没有未看作品，去掉封禁、注销、作品数为 0 后约 4300 个。间隔 2 秒约 2.5 小时、总流量约 1.5GB。
+
+### 2.3.1 接口限流（2026-10-28 观察）
+
+几天内多轮全量拉取后，关注列表接口对该账号返回 HTTP 200 + 空响应体，连抖音官方的关注弹窗也显示"你还没有关注"；粉丝列表、主页、作品列表接口不受影响。插件对空响应按风控处理（退避后暂停），用户应隔几个小时再同步。
 
 ### 2.4 取消关注（2026-10-26 实测：用户本人在关注弹窗里取关一个账号时抓包）
 
@@ -170,6 +175,7 @@ interface FollowUser {
   secondaryText: string;
   isPrivate: boolean;
   isLive: boolean;
+  isMutual: boolean;        // 是否互关
   state: AccountState;
   unseenLatestAt?: number;  // 未看作品中最新一条的发布时间（秒）
   syncedAt: number;         // 本条在哪次同步中拉到（秒）
@@ -206,7 +212,7 @@ interface ScanProgress {
 |---|---|
 | `n/a` 不适用 | `state` 为 `banned` 或 `canceled` |
 | `known(t)` 已知 | 有 `unseenLatestAt` 或 `ActivityRecord.lastPostAt` 非 null，`t` 取两者中较新的 |
-| `none` 无作品 | `awemeCount === 0` 且不是私密账号；或扫描结果 `lastPostAt === null` 且不是私密账号 |
+| `none` 无作品 | 扫描结果 `lastPostAt === null` 且不是私密账号（列表的作品数不含图文，为 0 不代表没有作品，不能据此判断） |
 | `unknown` 未知 | 其余情况（还没扫描、扫描失败、私密账号查不到作品） |
 
 **存储键**（避免每次写入整个大对象）：
@@ -227,7 +233,7 @@ interface ScanProgress {
 
 ### 4.3 活跃度扫描
 
-**队列**（点"开始扫描"时生成）：`state === 'normal'`、`awemeCount > 0`、`unseenLatestAt` 为空、`activity[uid]` 不存在或 `checkedAt` 早于 7 天前、未被取关。
+**队列**（点"开始扫描"时生成）：`state === 'normal'`、`unseenLatestAt` 为空（列表作品数为 0 的账号也要扫，可能只发图文）、`activity[uid]` 不存在或 `checkedAt` 早于 7 天前、未被取关。
 
 **开始**：生成队列写入 `scanProgress`，发 `job:start {kind: 'scan', intervalMs: 2000}`。
 
@@ -244,7 +250,11 @@ interface ScanProgress {
 
 **暂停 / 续跑**：暂停时发 `job:stop`，队列留在存储里。页面刷新后打开面板，如果 `scanProgress.status` 为 `running` 或 `paused`，提示"上次扫描到 x/y，是否继续"。同步进行中不能开始扫描，反过来也一样（按钮置灰并提示）。
 
-### 4.4 取消关注
+### 4.4 页面上的关注 / 取关
+
+用户可能从面板点昵称打开对方主页，在抖音页面上直接取关。每个抖音标签页里的 page-api 都旁听页面自己发出的 `POST /aweme/v1/web/commit/follow/user/`（只读请求体和响应，不修改、不拦截）：`type=0` 且响应 `status_code: 0` → 写入 `unfollowed`；`type=1` 且成功 → 从 `unfollowed` 移除。面板经存储变化通知自动刷新，不需要重新同步。
+
+### 4.5 取消关注
 
 1. 用户点某一行的"取关"，按钮变成"取关中…"
 2. 距离上一次取关不到 1.5 秒：不发请求，提示"操作太快，请稍等"；上一次请求还没返回时同样拒绝
@@ -266,7 +276,7 @@ interface ScanProgress {
 │ 粉丝 [__]~[__]  作品 [__]~[__]  获赞 [__]~[__]  □ 只看私密账号 │
 │ 共 284 个结果                                      [重置筛选] │
 ├─────────────────────────────────────────────────────────────┤
-│ 头像 昵称            状态   粉丝↓   作品   获赞    最近发布   │
+│ 头像 昵称        状态  互关  粉丝↓   视频   获赞    最近发布   │
 │ ○   xxxxxxxx        封禁   2.4万    0     10.9万  —     [取关] │
 │ ○   某某            正常   1.2万    38    50万    213天前 [取关]│
 │ ○   ...                                    扫描中…     [取关] │
@@ -276,8 +286,9 @@ interface ScanProgress {
 **筛选**（同时生效的条件取交集，空值表示不限）：
 
 - 状态：全部 / 正常 / 封禁 / 注销
+- 关系：全部 / 只看互关 / 只看单向关注（旧快照没有互关字段，按单向处理，重新同步后才准确）
 - 最近发布：三选一——不限 / 超过 N 天未发布（匹配 `known(t)` 且 `t` 早于 N 天前，以及 `none`）/ 未知（匹配 `unknown`）
-- 粉丝数、作品数、获赞数：最小值 ~ 最大值
+- 粉丝数、视频数、获赞数：最小值 ~ 最大值（视频数即列表的 `aweme_count`，不含图文，列头和筛选项上有提示）
 - 只看私密账号
 
 **最近发布列显示**（对应第 4.1 节的活跃度结论）：

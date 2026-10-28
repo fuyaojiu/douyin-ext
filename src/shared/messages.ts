@@ -8,6 +8,10 @@ export interface XhrResponse { status: number; text: string }
 export const BRIDGE_CONTENT = 'dyfm-content';
 export const BRIDGE_PAGE = 'dyfm-page';
 
+// page-api 旁听到抖音页面自己的关注 / 取关请求后广播给 content
+export const PAGE_EVENT = 'dyfm-page-event';
+export interface FollowCommitEvent { source: typeof PAGE_EVENT; type: 'follow-commit'; uid: string; action: 'follow' | 'unfollow' }
+
 export interface BridgeRequest { source: typeof BRIDGE_CONTENT; id: string; req: XhrRequest }
 export interface BridgeResponse { source: typeof BRIDGE_PAGE; id: string; res?: XhrResponse; error?: string }
 

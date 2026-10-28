@@ -2,6 +2,7 @@
 import type { JobStartMessage, JobStopMessage, JobTickMessage } from '../shared/messages';
 import { createBridge } from './bridge';
 import { createAppDeps } from './deps';
+import { handleFollowEvent } from './follow-events';
 import { mountPanel } from './ui/mount';
 
 const bridge = createBridge({
@@ -29,6 +30,11 @@ chrome.runtime.onMessage.addListener((msg: JobTickMessage, _sender, sendResponse
   if (msg.type !== 'job:tick') return;
   deps.runner.handleTick(msg.kind).then(sendResponse);
   return true;
+});
+
+// 页面上的关注 / 取关（page-api 旁听到后广播）同步进已取关记录
+window.addEventListener('message', (e) => {
+  if (e.source === window) void handleFollowEvent(deps.store, e.data);
 });
 
 // 标签页关闭或跳走时尽量释放租约，别的标签页不必等它过期

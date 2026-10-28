@@ -21,6 +21,7 @@ export interface Store {
   setFilters(f: Filters): Promise<void>;
   getUnfollowed(): Promise<Set<string>>;
   addUnfollowed(uid: string): Promise<void>;
+  removeUnfollowed(uid: string): Promise<void>;
   onChanged(fn: (keys: string[]) => void): () => void;
 }
 
@@ -89,6 +90,11 @@ export function createStore(area: StorageAreaLike, changes?: StorageChangeSource
       const set = await getUnfollowed();
       if (set.has(uid)) return;
       set.add(uid);
+      await write('unfollowed', [...set]);
+    },
+    async removeUnfollowed(uid) {
+      const set = await getUnfollowed();
+      if (!set.delete(uid)) return;
       await write('unfollowed', [...set]);
     },
     onChanged(fn) {
