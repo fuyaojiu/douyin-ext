@@ -42,7 +42,7 @@ export function UserTable(props: {
   const [scrollTop, setScrollTop] = useState(0);
   const [viewport, setViewport] = useState(600);
   const [rowStatus, setRowStatus] = useState<Record<string, RowStatus>>({});
-  // 鼠标在表格里时冻结行的成员和顺序，移出后再整体刷新
+  // 鼠标停在数据行上时冻结行的成员和顺序，移出后再整体刷新
   const [frozen, setFrozen] = useState<Row[] | null>(null);
   const display = frozen ? freezeRows(frozen, rows) : rows.map((r) => ({ ...r, gone: false }));
 
@@ -74,7 +74,7 @@ export function UserTable(props: {
   };
 
   return (
-    <div class="dyfm-table" role="table" onPointerEnter={() => setFrozen(rows)} onPointerLeave={() => setFrozen(null)}>
+    <div class="dyfm-table" role="table">
       <div class="dyfm-thead" role="row">
         {COLUMNS.map(({ key, label, title }) => (
           <div
@@ -88,7 +88,14 @@ export function UserTable(props: {
           </div>
         ))}
       </div>
-      <div class="dyfm-scroll" ref={scroller} onScroll={(e) => setScrollTop(e.currentTarget.scrollTop)}>
+      {/* 只在鼠标停在数据行上时冻结；表头不在冻结区内，点表头排序立即生效 */}
+      <div
+        class="dyfm-scroll"
+        ref={scroller}
+        onScroll={(e) => setScrollTop(e.currentTarget.scrollTop)}
+        onPointerEnter={() => setFrozen(rows)}
+        onPointerLeave={() => setFrozen(null)}
+      >
         <div style={{ height: `${display.length * ROW_HEIGHT}px`, position: 'relative' }}>
           {display.slice(start, end).map(({ user, activity, gone }, i) => {
             const st = rowStatus[user.uid];
