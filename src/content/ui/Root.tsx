@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'preact/hooks';
 import type { AppDeps } from '../deps';
-import { DepsContext } from './context';
+import { DepsContext, LiveCountContext } from './context';
 import { Toolbar } from './Toolbar';
 import { Panel } from './Panel';
 
 export function Root({ deps }: { deps: AppDeps }) {
   const [open, setOpen] = useState(false);
+  const [liveCount, setLiveCount] = useState<number | null>(null);
 
   useEffect(() => {
     if (!open) return;
@@ -18,6 +19,7 @@ export function Root({ deps }: { deps: AppDeps }) {
 
   return (
     <DepsContext.Provider value={deps}>
+      <LiveCountContext.Provider value={{ count: liveCount, set: setLiveCount }}>
       {!open && (
         <button class="dyfm-fab" onClick={() => setOpen(true)}>
           关注管理
@@ -44,6 +46,7 @@ export function Root({ deps }: { deps: AppDeps }) {
           </div>
         </div>
       )}
+      </LiveCountContext.Provider>
     </DepsContext.Provider>
   );
 }

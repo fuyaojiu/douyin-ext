@@ -1,8 +1,8 @@
-import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { ActivityRecord, FollowUser } from '../../shared/types';
 import { COPY } from '../../shared/copy';
-import { applyFilters, buildRows, DEFAULT_FILTERS, DEFAULT_SORT, sortRows, type Filters, type Sort, type SortKey } from '../filter';
-import { useDeps, useSubscribe } from './context';
+import { applyFilters, buildRows, countActive, DEFAULT_FILTERS, DEFAULT_SORT, sortRows, type Filters, type Sort, type SortKey } from '../filter';
+import { LiveCountContext, useDeps, useSubscribe } from './context';
 import { FilterBar } from './FilterBar';
 import { UserTable } from './UserTable';
 
@@ -48,6 +48,10 @@ export function Panel() {
 
   // 按分钟取整，避免每次重渲染都重新筛选 1 万行
   const nowSec = Math.floor(now() / 60000) * 60;
+
+  // 取关（面板里或抖音页面上）后 unfollowed 变化，当前关注数随之更新；用 layout effect 在绘制前交给工具栏，避免先闪一个旧数
+  const setLiveCount = useContext(LiveCountContext).set;
+  useLayoutEffect(() => setLiveCount(data ? countActive(data.users, data.unfollowed) : null), [data, setLiveCount]);
 
   const rows = useMemo(
     () => (data ? sortRows(applyFilters(buildRows(data.users, data.activity, data.unfollowed), filters, nowSec), sort) : []),

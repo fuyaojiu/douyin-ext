@@ -33,6 +33,13 @@ export function buildRows(users: FollowUser[], activity: Record<string, Activity
   return users.filter((u) => !unfollowed.has(u.uid)).map((user) => ({ user, activity: deriveActivity(user, activity[user.uid]) }));
 }
 
+// 当前关注数：快照里的账号减去其中已取关的（不在快照里的已取关记录不影响）
+export function countActive(users: FollowUser[], unfollowed: Set<string>): number {
+  let n = 0;
+  for (const u of users) if (!unfollowed.has(u.uid)) n++;
+  return n;
+}
+
 const inRange = (n: number, r: Range) => (r.min === null || n >= r.min) && (r.max === null || n <= r.max);
 
 function matchesActivity(a: Activity, f: ActivityFilter, nowSec: number): boolean {

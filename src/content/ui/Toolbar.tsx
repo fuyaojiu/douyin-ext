@@ -1,9 +1,9 @@
-import { useEffect, useState } from 'preact/hooks';
+import { useContext, useEffect, useState } from 'preact/hooks';
 import type { JobKind, ScanProgress, SyncProgress } from '../../shared/types';
 import { COPY } from '../../shared/copy';
 import { ApiError } from '../douyin-api';
 import type { LockRecord } from '../lease';
-import { useDeps, useSubscribe } from './context';
+import { LiveCountContext, useDeps, useSubscribe } from './context';
 import { formatEta, formatSince } from './format';
 
 type Login = 'checking' | 'ok' | 'no';
@@ -22,8 +22,8 @@ export function Toolbar() {
   const [login, setLogin] = useState<Login>('checking');
   const [storedSync, setStoredSync] = useState<SyncProgress | null>(null);
   const [storedScan, setStoredScan] = useState<ScanProgress | null>(null);
-  const [userCount, setUserCount] = useState(0);
   const [lock, setLock] = useState<LockRecord | null>(null);
+  const liveCount = useContext(LiveCountContext).count;
   const [, setTick] = useState(0);
 
   useEffect(() => {
@@ -34,20 +34,17 @@ export function Toolbar() {
     );
   }, [api]);
 
-  // 只读小键：进度、账号数、租约；不在这里读整份 users
+  // 只读小键：进度、租约；不在这里读整份 users，当前关注数由面板算好后经 LiveCountContext 传来
   useEffect(() => {
     const loadSync = () => void store.getSyncProgress().then(setStoredSync);
     const loadScan = () => void store.getScanProgress().then(setStoredScan);
-    const loadMeta = () => void store.getUsersMeta().then((m) => setUserCount(m?.count ?? 0));
     const loadLock = () => void lease.peek().then(setLock);
     loadSync();
     loadScan();
-    loadMeta();
     loadLock();
     return store.onChanged((keys) => {
       if (keys.includes('syncProgress')) loadSync();
       if (keys.includes('scanProgress')) loadScan();
-      if (keys.includes('usersMeta')) loadMeta();
       if (keys.includes('jobLock')) loadLock();
     });
   }, [store, lease]);
@@ -82,7 +79,7 @@ export function Toolbar() {
     activeKind === 'sync' || isLive(sync)
       ? `${activeKind === 'sync' ? '同步中' : '已暂停'} ${sync?.fetched ?? 0}/${sync?.total ?? '?'}`
       : sync?.status === 'done' && sync.finishedAt
-        ? `已同步 ${userCount} · ${formatSince(sync.finishedAt, nowSec)}`
+        ? `当前关注 ${liveCount ?? '…'} · 上次同步 ${formatSince(sync.finishedAt, nowSec)}`
         : '尚未同步';
 
   const scanText = scan && (activeKind === 'scan' || isLive(scan)) ? `${scan.done}/${scan.total} · 预计剩余 ${formatEta(scan.total - scan.done)}` : null;

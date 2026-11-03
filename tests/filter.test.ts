@@ -1,5 +1,5 @@
 import { it, expect } from 'vitest';
-import { buildRows, applyFilters, sortRows, DEFAULT_FILTERS, type Filters, type Row } from '../src/content/filter';
+import { buildRows, applyFilters, sortRows, countActive, DEFAULT_FILTERS, type Filters, type Row } from '../src/content/filter';
 import type { Activity } from '../src/content/activity';
 import type { FollowUser } from '../src/shared/types';
 import { makeUser } from './fixtures/users';
@@ -70,4 +70,10 @@ it('snapshots synced before the mutual flag existed count as one-way, and old sa
   const savedBeforeRelation = { ...DEFAULT_FILTERS } as Partial<Filters>;
   delete savedBeforeRelation.relation;
   expect(applyFilters([legacy], savedBeforeRelation as Filters, NOW).map((r) => r.user.uid)).toEqual(['old']);
+});
+
+it('countActive subtracts unfollowed accounts that are in the snapshot, ignoring ones that are not', () => {
+  const users = [makeUser({ uid: 'a' }), makeUser({ uid: 'b' }), makeUser({ uid: 'c' })];
+  expect(countActive(users, new Set())).toBe(3);
+  expect(countActive(users, new Set(['b', 'not-in-snapshot']))).toBe(2);
 });
