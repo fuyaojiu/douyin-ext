@@ -103,8 +103,12 @@ export function createScanJob(deps: { api: DouyinApi; store: Store; now: () => n
     async pause() {
       if (!progress) return;
       if (progress.status !== 'done') progress.status = 'paused';
-      await flush();
-      notify();
+      // 保存失败（如磁盘写满）也要通知面板，否则那一行一直显示"扫描中…"
+      try {
+        await flush();
+      } finally {
+        notify();
+      }
     },
     subscribe(fn) {
       listeners.add(fn);

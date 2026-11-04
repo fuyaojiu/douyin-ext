@@ -10,8 +10,10 @@ export function Root({ deps }: { deps: AppDeps }) {
   const [liveCount, setLiveCount] = useState<number | null>(null);
   const [dead, setDead] = useState(false);
   const [bannerClosed, setBannerClosed] = useState(false);
+  const [saveFailed, setSaveFailed] = useState(false);
 
   useEffect(() => deps.alive.onDead(() => setDead(true)), [deps]);
+  useEffect(() => deps.writeFailures.onFailure(() => setSaveFailed(true)), [deps]);
 
   const openPanel = () => {
     // 插件已失效时不打开面板，只（重新）弹出刷新提示
@@ -64,12 +66,21 @@ export function Root({ deps }: { deps: AppDeps }) {
         </div>
       )}
       {dead && !bannerClosed && (
-        <div class="dyfm-reload-banner" role="status">
+        <div class="dyfm-banner" role="status">
           <span>{COPY.extensionReloaded}</span>
           <button class="dyfm-reload-btn" onClick={() => location.reload()}>
             刷新页面
           </button>
-          <button class="dyfm-reload-close" aria-label="关闭提示" onClick={() => setBannerClosed(true)}>
+          <button class="dyfm-banner-close" aria-label="关闭提示" onClick={() => setBannerClosed(true)}>
+            ×
+          </button>
+        </div>
+      )}
+      {/* 写存储失败（多半是磁盘满）时提示；插件已失效时只留刷新提示，两条横幅不叠在一起 */}
+      {!dead && saveFailed && (
+        <div class="dyfm-banner" role="status">
+          <span>{COPY.saveFailed}</span>
+          <button class="dyfm-banner-close" aria-label="关闭提示" onClick={() => setSaveFailed(false)}>
             ×
           </button>
         </div>

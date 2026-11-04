@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, it, expect, vi } from 'vitest';
 import { createJobRunner, LEASE_MS, type JobRunner } from '../src/content/job-runner';
 import { createLease, type JobLease } from '../src/content/lease';
-import { createMemoryStorage } from '../src/shared/memory-storage';
+import { createMemoryStorage, type StorageAreaLike } from '../src/shared/memory-storage';
 import type { JobKind, StepOutcome } from '../src/shared/types';
 
 function fakeJob() {
@@ -22,15 +22,24 @@ let runtime: { start: ReturnType<typeof vi.fn<Start>>; stop: ReturnType<typeof v
 let r: JobRunner;
 let mem: ReturnType<typeof createMemoryStorage>;
 let otherTab: JobLease;
+// 磁盘写满时 chrome.storage 的写操作报这个错
+const NO_SPACE = new Error('IO error: .../000022.log: FILE_ERROR_NO_SPACE (ChromeMethodBFE: 3::WritableFileAppend::8)');
+let diskFull: boolean;
 beforeEach(() => {
   vi.useFakeTimers();
   jobs = { sync: fakeJob(), scan: fakeJob() };
   runtime = { start: vi.fn<Start>(), stop: vi.fn<() => void>() };
   mem = createMemoryStorage();
+  diskFull = false;
+  const area: StorageAreaLike = {
+    get: mem.get,
+    set: (items) => (diskFull ? Promise.reject(NO_SPACE) : mem.set(items)),
+    remove: (keys) => (diskFull ? Promise.reject(NO_SPACE) : mem.remove(keys)),
+  };
   const now = () => Date.now();
   otherTab = createLease({ area: mem, owner: 'other-tab', now });
   r = createJobRunner({
-    lease: createLease({ area: mem, owner: 'this-tab', now }),
+    lease: createLease({ area, owner: 'this-tab', now }),
     jobs,
     runtime,
     timers: { set: (fn, ms) => setTimeout(fn, ms), clear: (h) => clearTimeout(h as ReturnType<typeof setTimeout>) },
@@ -167,4 +176,70 @@ it('the lease is held while waiting and released when the job stops', async () =
   expect(await otherTab.acquire('sync', Date.now() + LEASE_MS)).toBe(false);
   await r.pause();
   expect(await otherTab.peek()).toBeNull();
+});
+
+// 磁盘写满等写存储失败：任务必须落到明确的状态（暂停 / 空闲），不能卡在"运行中"让按钮一直灰着
+it('a tick that cannot renew the lease pauses instead of staying running', async () => {
+  await r.run('scan');
+  await vi.advanceTimersByTimeAsync(LEASE_MS / 2 + 1);
+  diskFull = true;
+  expect(await r.handleTick('scan')).toBe('stop');
+  expect(jobs.scan.step).not.toHaveBeenCalled();
+  expect(runtime.stop).toHaveBeenCalled();
+  expect(r.state()).toEqual({ status: 'paused', kind: 'scan', message: NO_SPACE.message });
+});
+
+it('a failed step still pauses when saving the paused progress fails too', async () => {
+  await r.run('sync');
+  jobs.sync.step.mockRejectedValueOnce(NO_SPACE);
+  jobs.sync.pause.mockRejectedValueOnce(NO_SPACE);
+  diskFull = true;
+  expect(await r.handleTick('sync')).toBe('stop');
+  expect(r.state()).toEqual({ status: 'paused', kind: 'sync', message: NO_SPACE.message });
+});
+
+it('a backoff that cannot extend the lease pauses instead of staying running', async () => {
+  await r.run('scan');
+  script(jobs.scan, [{ kind: 'retry' }]);
+  diskFull = true;
+  expect(await r.handleTick('scan')).toBe('stop');
+  expect(r.state()).toEqual({ status: 'paused', kind: 'scan', message: NO_SPACE.message });
+  runtime.start.mockClear();
+  await vi.advanceTimersByTimeAsync(200000);
+  expect(runtime.start).not.toHaveBeenCalled();
+});
+
+it('a finished job ends idle even if releasing the lease fails', async () => {
+  await r.run('scan');
+  script(jobs.scan, [{ kind: 'done' }]);
+  diskFull = true;
+  expect(await r.handleTick('scan')).toBe('stop');
+  expect(r.state()).toEqual({ status: 'idle' });
+});
+
+it('the watchdog pauses when it cannot renew the lease', async () => {
+  await r.run('scan');
+  runtime.start.mockClear();
+  diskFull = true;
+  await vi.advanceTimersByTimeAsync(90000);
+  expect(runtime.start).not.toHaveBeenCalled();
+  expect(r.state()).toEqual({ status: 'paused', kind: 'scan', message: NO_SPACE.message });
+});
+
+it('pause ends paused even when saving progress fails, and still reports the error', async () => {
+  await r.run('scan');
+  jobs.scan.pause.mockRejectedValueOnce(NO_SPACE);
+  await expect(r.pause()).rejects.toBe(NO_SPACE);
+  expect(r.state()).toEqual({ status: 'paused', kind: 'scan' });
+});
+
+it('after a disk-full pause, continuing works once space is back', async () => {
+  await r.run('sync');
+  jobs.sync.step.mockRejectedValueOnce(NO_SPACE);
+  jobs.sync.pause.mockRejectedValueOnce(NO_SPACE);
+  diskFull = true;
+  await r.handleTick('sync');
+  diskFull = false;
+  expect(await r.run('sync')).toBe(true);
+  expect(r.state()).toEqual({ status: 'running', kind: 'sync' });
 });

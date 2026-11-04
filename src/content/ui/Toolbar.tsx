@@ -14,7 +14,7 @@ const FOREIGN_LOCK_POLL_MS = 5000;
 const isLive = (p: { status: string } | null) => p !== null && (p.status === 'running' || p.status === 'paused');
 
 export function Toolbar() {
-  const { api, store, syncJob, scanJob, runner, lease, now } = useDeps();
+  const { api, store, syncJob, scanJob, runner, lease, alive, now } = useDeps();
   useSubscribe(runner.subscribe);
   useSubscribe(syncJob.subscribe);
   useSubscribe(scanJob.subscribe);
@@ -73,8 +73,8 @@ export function Toolbar() {
   const activeKind = busy ? state.kind : null;
   const disabled = login !== 'ok' || busy || foreign;
 
-  // runner.run 会先拿租约再 prepare；拿不到时什么都不改，提示由租约状态显示
-  const start = (kind: JobKind) => void runner.run(kind);
+  // runner.run 会先拿租约再 prepare；拿不到时什么都不改，提示由租约状态显示；写存储失败由页面横幅提示
+  const start = (kind: JobKind) => void runner.run(kind).catch((e: unknown) => alive.reportError(e));
 
   const syncText =
     activeKind === 'sync' || isLive(sync)
@@ -102,7 +102,7 @@ export function Toolbar() {
 
       <div class="dyfm-row">
         {activeKind === 'scan' ? (
-          <button class="dyfm-btn" onClick={() => void runner.pause()}>
+          <button class="dyfm-btn" onClick={() => void runner.pause().catch((e: unknown) => alive.reportError(e))}>
             暂停
           </button>
         ) : (

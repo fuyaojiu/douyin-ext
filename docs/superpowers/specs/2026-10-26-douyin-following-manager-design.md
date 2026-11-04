@@ -318,6 +318,7 @@ interface ScanProgress {
 | 接口字段变化 | `parse` 发现必需字段（`uid`、`sec_uid`）缺失 | 跳过该条并计数；单页超过一半解析失败时暂停，并提示"数据格式异常，可能是抖音改版" |
 | bridge 超时 | 15 秒没有回复 | 按单次请求失败处理 |
 | 插件被重新加载 / 更新 | 旧页面里 `chrome.runtime.id` 变空，或调用插件接口报 "Extension context invalidated"（每 5 秒检查一次，用户操作前也检查；"Receiving end does not exist" 只是 service worker 暂未启动，不算） | 页面顶部横幅"插件已更新或重新加载，请刷新页面后再使用" + 刷新按钮；面板整体置灰；悬浮按钮变灰，点击只重新弹出横幅；不再调用插件接口（借鉴 arknote-clip 的 ExtensionStatusMonitor） |
+| 存储写入失败 | `chrome.storage` 的 `set` / `remove` 报错（多半是磁盘写满：`FILE_ERROR_NO_SPACE`；"Extension context invalidated" 归上一行处理） | 页面顶部横幅"插件数据没能保存，可能是磁盘空间不足。请清理磁盘后重新点"同步列表""，可关闭，再次失败时重新弹出；错误照样抛给调用方，原有出错处理不变；插件已失效时只显示刷新横幅。同步 / 扫描进行中写入失败（续租约、保存进度、释放租约）时任务转为"已暂停"并显示错误，不会卡在"运行中"；清理磁盘后点继续，从上次保存的进度接着跑 |
 | 同时打开多个抖音标签页 | `jobLock` 被其他标签页持有且未过期 | 只有持有租约的标签页运行任务；其他标签页显示"任务正在另一个标签页运行"；持有者的 tick 或看门狗发现租约被别人拿走时自行停下，不再写任务数据 |
 
 **当前用户 ID 的获取**：关注列表请求需要 `user_id` 和 `sec_user_id`。插件由 `page-api` 调用 `GET /aweme/v1/web/user/profile/self/` 获取（页面加载时本来就会请求这个接口），不依赖页面 DOM。

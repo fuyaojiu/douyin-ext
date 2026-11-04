@@ -75,7 +75,7 @@ export function createJobRunner(deps: {
         }
         runtime.start(kind, intervals[kind]);
         armWatchdog(kind);
-      });
+      }, (e: unknown) => haltIfActive(kind, e));
     }, WATCHDOG_MS);
   }
 
@@ -93,11 +93,24 @@ export function createJobRunner(deps: {
     return lease.acquire(kind, untilMs);
   }
 
+  // 保存进度、释放租约失败（如磁盘写满）也要落到暂停，错误照样抛给调用方
   async function stopWith(kind: JobKind, message?: string) {
     clearWatchdog();
-    await jobs[kind].pause();
-    await lease.release();
-    setState(message === undefined ? { status: 'paused', kind } : { status: 'paused', kind, message });
+    try {
+      await jobs[kind].pause();
+      await lease.release();
+    } finally {
+      setState(message === undefined ? { status: 'paused', kind } : { status: 'paused', kind, message });
+    }
+  }
+
+  // 续租约等写存储失败（如磁盘写满）时，任务若还在跑就停下并显示原因，不能卡在"运行中"让按钮一直灰着
+  function haltIfActive(kind: JobKind, e: unknown) {
+    if ((state.status !== 'running' && state.status !== 'waiting') || state.kind !== kind) return;
+    clearWatchdog();
+    clearBackoff();
+    runtime.stop();
+    setState({ status: 'paused', kind, message: e instanceof Error ? e.message : String(e) });
   }
 
   // 别的标签页接手了：不再碰任务数据（进度由对方维护），只把自己停下
@@ -109,6 +122,15 @@ export function createJobRunner(deps: {
   }
 
   async function handleTick(kind: JobKind): Promise<TickReply> {
+    try {
+      return await tick(kind);
+    } catch (e) {
+      haltIfActive(kind, e);
+      return 'stop';
+    }
+  }
+
+  async function tick(kind: JobKind): Promise<TickReply> {
     if (state.status !== 'running' || state.kind !== kind) return 'stop';
     if (!(await holdLease(kind))) {
       await yieldToOtherTab(kind);
@@ -131,8 +153,9 @@ export function createJobRunner(deps: {
       case 'done':
         failures = 0;
         clearWatchdog();
-        await lease.release();
+        // 先置为空闲：任务已经完成，释放租约失败也不影响，租约到期自然失效
         setState({ status: 'idle' });
+        await lease.release();
         return 'stop';
       case 'retry': {
         failures++;

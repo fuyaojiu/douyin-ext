@@ -9,6 +9,7 @@ import { createUnfollower, type Unfollower } from './unfollow';
 import { createJobRunner, type JobRunner, type RunnerRuntime } from './job-runner';
 import { createLease, type JobLease } from './lease';
 import type { AliveMonitor } from './extension-alive';
+import { createWriteFailureMonitor, type WriteFailureMonitor } from './write-failures';
 import { COPY } from '../shared/copy';
 
 export interface AppDeps {
@@ -19,6 +20,7 @@ export interface AppDeps {
   runner: JobRunner;
   lease: JobLease;
   alive: AliveMonitor;
+  writeFailures: WriteFailureMonitor;
   unfollower: Unfollower;
   now: () => number;
 }
@@ -33,11 +35,13 @@ export function createAppDeps(env: {
   intervals?: Record<JobKind, number>;
 }): AppDeps {
   const now = env.now ?? Date.now;
-  const store = createStore(env.storage, env.changes);
+  const writeFailures = createWriteFailureMonitor();
+  const storage = writeFailures.wrap(env.storage);
+  const store = createStore(storage, env.changes);
   const api = createDouyinApi(env.bridge);
   const syncJob = createSyncJob({ api, store, now });
   const scanJob = createScanJob({ api, store, now });
-  const lease = createLease({ area: env.storage, owner: crypto.randomUUID(), now });
+  const lease = createLease({ area: storage, owner: crypto.randomUUID(), now });
   const runner = createJobRunner({
     jobs: { sync: syncJob, scan: scanJob },
     lease,
@@ -52,5 +56,5 @@ export function createAppDeps(env: {
     return (await lease.peek())?.kind === 'sync' ? COPY.syncBusy : null;
   };
   const unfollower = createUnfollower({ api, store, now, blocked });
-  return { store, api, syncJob, scanJob, runner, lease, alive: env.alive, unfollower, now };
+  return { store, api, syncJob, scanJob, runner, lease, alive: env.alive, writeFailures, unfollower, now };
 }

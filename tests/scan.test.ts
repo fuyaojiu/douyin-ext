@@ -116,3 +116,17 @@ it('an account with a zero list count gets scanned: image-only posts give a time
   expect(act.img.lastPostAt).toBe(1790000000);
   expect(act.empty.lastPostAt).toBeNull();
 });
+
+it('pause still notifies subscribers when saving fails (e.g. disk full), so the panel drops the "scanning" marker', async () => {
+  const mem = createMemoryStorage();
+  let full = false;
+  store = createStore({ get: mem.get, set: (items) => (full ? Promise.reject(new Error('FILE_ERROR_NO_SPACE')) : mem.set(items)), remove: mem.remove });
+  await setUsers(['a']);
+  job = createScanJob({ api, store, now });
+  await job.prepare();
+  const seen: (string | undefined)[] = [];
+  job.subscribe(() => seen.push(job.snapshot()?.status));
+  full = true;
+  await expect(job.pause()).rejects.toThrow('FILE_ERROR_NO_SPACE');
+  expect(seen).toEqual(['paused']);
+});

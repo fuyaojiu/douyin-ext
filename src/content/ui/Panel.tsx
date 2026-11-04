@@ -12,7 +12,7 @@ const SAVE_DEBOUNCE_MS = 300;
 const TOAST_MS = 2000;
 
 export function Panel() {
-  const { store, scanJob, unfollower, now } = useDeps();
+  const { store, scanJob, unfollower, alive, now } = useDeps();
   useSubscribe(scanJob.subscribe);
 
   const [data, setData] = useState<Data | null>(null);
@@ -42,9 +42,10 @@ export function Panel() {
 
   useEffect(() => {
     if (!filtersLoaded) return;
-    const id = setTimeout(() => void store.setFilters(filters), SAVE_DEBOUNCE_MS);
+    // 写入失败由页面横幅提示，这里只把插件失效上报，不留未处理的 Promise
+    const id = setTimeout(() => store.setFilters(filters).catch((e: unknown) => alive.reportError(e)), SAVE_DEBOUNCE_MS);
     return () => clearTimeout(id);
-  }, [filters, filtersLoaded, store]);
+  }, [filters, filtersLoaded, store, alive]);
 
   // 按分钟取整，避免每次重渲染都重新筛选 1 万行
   const nowSec = Math.floor(now() / 60000) * 60;

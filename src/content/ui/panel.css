@@ -8,7 +8,7 @@
 
 .dyfm-fab,
 .dyfm-overlay,
-.dyfm-reload-banner {
+.dyfm-banner {
   --bg: #121318;
   --surface: #1b1d24;
   --surface-2: #252833;
@@ -393,7 +393,7 @@
   border: 0;
 }
 
-.dyfm-reload-banner {
+.dyfm-banner {
   position: fixed;
   top: 0;
   left: 0;
@@ -422,7 +422,7 @@
   cursor: pointer;
 }
 
-.dyfm-reload-close {
+.dyfm-banner-close {
   border: 0;
   background: transparent;
   color: #5c4a00;
