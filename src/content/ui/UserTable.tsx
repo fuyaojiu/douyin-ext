@@ -25,6 +25,14 @@ const COLUMNS: Array<{ key: SortKey | null; label: string; title?: string }> = [
 
 const STATE_LABEL: Record<AccountState, string> = { normal: '正常', banned: '封禁', canceled: '注销' };
 
+// 参与排序的列显示优先级编号和方向，如 " ①↑"；只有一列排序时不显示编号
+function sortMark(sort: Sort, key: SortKey): string {
+  const i = sort.findIndex((s) => s.key === key);
+  if (i === -1) return '';
+  const arrow = sort[i].dir === 'asc' ? '↑' : '↓';
+  return sort.length > 1 ? ` ${String.fromCharCode(0x2460 + i)}${arrow}` : ` ${arrow}`;
+}
+
 type RowStatus = { status: 'pending' } | { status: 'error'; message: string };
 
 export function UserTable(props: {
@@ -84,7 +92,7 @@ export function UserTable(props: {
             onClick={key ? () => onSort(key) : undefined}
           >
             {label}
-            {key && sort.key === key && (sort.dir === 'asc' ? ' ↑' : ' ↓')}
+            {key && sortMark(sort, key)}
           </div>
         ))}
       </div>

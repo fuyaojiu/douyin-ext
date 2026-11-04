@@ -14,7 +14,9 @@ export interface Filters {
   privateOnly: boolean;
 }
 export type SortKey = 'nickname' | 'state' | 'isMutual' | 'followerCount' | 'awemeCount' | 'totalFavorited' | 'lastPost';
-export interface Sort { key: SortKey; dir: 'asc' | 'desc' }
+export interface SortItem { key: SortKey; dir: 'asc' | 'desc' }
+// 多列排序：按列表顺序依次比较；空列表表示保持同步时的原始顺序
+export type Sort = SortItem[];
 export interface Row { user: FollowUser; activity: Activity }
 
 const ANY: Range = { min: null, max: null };
@@ -27,7 +29,15 @@ export const DEFAULT_FILTERS: Filters = {
   favorited: ANY,
   privateOnly: false,
 };
-export const DEFAULT_SORT: Sort = { key: 'followerCount', dir: 'desc' };
+export const DEFAULT_SORT: Sort = [{ key: 'followerCount', dir: 'desc' }];
+
+// 点击表头：不在列表里 → 追加正序；正序 → 原位改倒序；倒序 → 移除
+export function toggleSort(sort: Sort, key: SortKey): Sort {
+  const i = sort.findIndex((s) => s.key === key);
+  if (i === -1) return [...sort, { key, dir: 'asc' }];
+  if (sort[i].dir === 'asc') return sort.map((s, j) => (j === i ? { key, dir: 'desc' } : s));
+  return sort.filter((_, j) => j !== i);
+}
 
 export function buildRows(users: FollowUser[], activity: Record<string, ActivityRecord>, unfollowed: Set<string>): Row[] {
   return users.filter((u) => !unfollowed.has(u.uid)).map((user) => ({ user, activity: deriveActivity(user, activity[user.uid]) }));
@@ -68,26 +78,37 @@ export function applyFilters(rows: Row[], f: Filters, nowSec: number): Row[] {
 
 const STATE_ORDER: Record<AccountState, number> = { normal: 0, banned: 1, canceled: 2 };
 
-function compare(a: Row, b: Row, key: SortKey): number {
+const knownAt = (r: Row) => (r.activity.kind === 'known' ? r.activity.at : null);
+
+// 返回带方向的比较结果；最近发布未知的行无论升降序都排在已知行之后，彼此相等交给下一列
+function compareBy(a: Row, b: Row, { key, dir }: SortItem): number {
+  const sign = dir === 'asc' ? 1 : -1;
   switch (key) {
     case 'nickname':
-      return a.user.nickname.localeCompare(b.user.nickname, 'zh');
+      return sign * a.user.nickname.localeCompare(b.user.nickname, 'zh');
     case 'state':
-      return STATE_ORDER[a.user.state] - STATE_ORDER[b.user.state];
+      return sign * (STATE_ORDER[a.user.state] - STATE_ORDER[b.user.state]);
     case 'isMutual':
-      return Number(Boolean(a.user.isMutual)) - Number(Boolean(b.user.isMutual));
-    case 'lastPost':
-      return (a.activity as { at: number }).at - (b.activity as { at: number }).at;
+      return sign * (Number(Boolean(a.user.isMutual)) - Number(Boolean(b.user.isMutual)));
+    case 'lastPost': {
+      const ta = knownAt(a);
+      const tb = knownAt(b);
+      if (ta === null || tb === null) return ta === tb ? 0 : ta === null ? 1 : -1;
+      return sign * (ta - tb);
+    }
     default:
-      return a.user[key] - b.user[key];
+      return sign * (a.user[key] - b.user[key]);
   }
 }
 
-// Array.prototype.sort 是稳定排序；按最近发布排序时，没有已知时间的行始终放最后
-export function sortRows(rows: Row[], s: Sort): Row[] {
-  const sign = s.dir === 'asc' ? 1 : -1;
-  if (s.key !== 'lastPost') return [...rows].sort((a, b) => sign * compare(a, b, s.key));
-  const known = rows.filter((r) => r.activity.kind === 'known');
-  const rest = rows.filter((r) => r.activity.kind !== 'known');
-  return [...known.sort((a, b) => sign * compare(a, b, 'lastPost')), ...rest];
+// Array.prototype.sort 是稳定排序：所有排序列都相同的行保持原有先后
+export function sortRows(rows: Row[], sort: Sort): Row[] {
+  if (sort.length === 0) return [...rows];
+  return [...rows].sort((a, b) => {
+    for (const item of sort) {
+      const c = compareBy(a, b, item);
+      if (c !== 0) return c;
+    }
+    return 0;
+  });
 }

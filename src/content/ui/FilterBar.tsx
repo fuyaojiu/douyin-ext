@@ -34,7 +34,15 @@ function RangeInput({ label, title, value, onChange }: { label: string; title?: 
   );
 }
 
-export function FilterBar({ filters, count, onChange, onReset }: { filters: Filters; count: number; onChange: (f: Filters) => void; onReset: () => void }) {
+export function FilterBar(props: {
+  filters: Filters;
+  count: number;
+  onChange: (f: Filters) => void;
+  onReset: () => void;
+  canResetSort: boolean;
+  onResetSort: () => void;
+}) {
+  const { filters, count, onChange, onReset, canResetSort, onResetSort } = props;
   const set = <K extends keyof Filters>(key: K, value: Filters[K]) => onChange({ ...filters, [key]: value });
   const activity = filters.activity;
 
@@ -102,6 +110,10 @@ export function FilterBar({ filters, count, onChange, onReset }: { filters: Filt
         共 {count} 个结果
         <button class="dyfm-btn dyfm-btn-small" onClick={onReset}>
           重置筛选
+        </button>
+        {/* 清空所有排序条件，按同步时的原始顺序显示 */}
+        <button class="dyfm-btn dyfm-btn-small" disabled={!canResetSort} onClick={onResetSort}>
+          重置排序
         </button>
       </div>
     </section>

@@ -1,5 +1,5 @@
 import { it, expect } from 'vitest';
-import { buildRows, applyFilters, sortRows, countActive, DEFAULT_FILTERS, type Filters, type Row } from '../src/content/filter';
+import { buildRows, applyFilters, sortRows, toggleSort, countActive, DEFAULT_FILTERS, type Filters, type Row } from '../src/content/filter';
 import type { Activity } from '../src/content/activity';
 import type { FollowUser } from '../src/shared/types';
 import { makeUser } from './fixtures/users';
@@ -41,14 +41,14 @@ it('privateOnly and combined filters intersect', () => {
 
 it('sorts numbers and nickname, stable on ties', () => {
   const rows = [row({ uid: 'a', followerCount: 5, nickname: '乙' }), row({ uid: 'b', followerCount: 9, nickname: '甲' }), row({ uid: 'c', followerCount: 5, nickname: '丙' })];
-  expect(sortRows(rows, { key: 'followerCount', dir: 'desc' }).map((r) => r.user.uid)).toEqual(['b', 'a', 'c']);
-  expect(sortRows(rows, { key: 'nickname', dir: 'asc' }).map((r) => r.user.nickname)).toEqual([...rows.map((r) => r.user.nickname)].sort((x, y) => x.localeCompare(y, 'zh')));
+  expect(sortRows(rows, [{ key: 'followerCount', dir: 'desc' }]).map((r) => r.user.uid)).toEqual(['b', 'a', 'c']);
+  expect(sortRows(rows, [{ key: 'nickname', dir: 'asc' }]).map((r) => r.user.nickname)).toEqual([...rows.map((r) => r.user.nickname)].sort((x, y) => x.localeCompare(y, 'zh')));
 });
 
 it('lastPost sort keeps rows without known time last in both directions', () => {
   const rows = [row({ uid: 'u' }), row({ uid: 'k1' }, { kind: 'known', at: 10, source: 'scan' }), row({ uid: 'n' }, { kind: 'none' }), row({ uid: 'k2' }, { kind: 'known', at: 20, source: 'scan' })];
-  expect(sortRows(rows, { key: 'lastPost', dir: 'desc' }).map((r) => r.user.uid)).toEqual(['k2', 'k1', 'u', 'n']);
-  expect(sortRows(rows, { key: 'lastPost', dir: 'asc' }).map((r) => r.user.uid)).toEqual(['k1', 'k2', 'u', 'n']);
+  expect(sortRows(rows, [{ key: 'lastPost', dir: 'desc' }]).map((r) => r.user.uid)).toEqual(['k2', 'k1', 'u', 'n']);
+  expect(sortRows(rows, [{ key: 'lastPost', dir: 'asc' }]).map((r) => r.user.uid)).toEqual(['k1', 'k2', 'u', 'n']);
 });
 
 it('relation filter separates mutual and one-way follows', () => {
@@ -60,7 +60,7 @@ it('relation filter separates mutual and one-way follows', () => {
 
 it('sorting by mutual puts mutual follows first when descending', () => {
   const rows = [row({ uid: 'o1' }), row({ uid: 'm', isMutual: true }), row({ uid: 'o2' })];
-  expect(sortRows(rows, { key: 'isMutual', dir: 'desc' }).map((r) => r.user.uid)).toEqual(['m', 'o1', 'o2']);
+  expect(sortRows(rows, [{ key: 'isMutual', dir: 'desc' }]).map((r) => r.user.uid)).toEqual(['m', 'o1', 'o2']);
 });
 
 it('snapshots synced before the mutual flag existed count as one-way, and old saved filters without relation show everyone', () => {
@@ -76,4 +76,33 @@ it('countActive subtracts unfollowed accounts that are in the snapshot, ignoring
   const users = [makeUser({ uid: 'a' }), makeUser({ uid: 'b' }), makeUser({ uid: 'c' })];
   expect(countActive(users, new Set())).toBe(3);
   expect(countActive(users, new Set(['b', 'not-in-snapshot']))).toBe(2);
+});
+
+it('toggleSort: a click appends ascending, the next flips to descending in place, the next removes it', () => {
+  let sort = toggleSort([], 'state');
+  expect(sort).toEqual([{ key: 'state', dir: 'asc' }]);
+  sort = toggleSort(sort, 'followerCount');
+  expect(sort).toEqual([{ key: 'state', dir: 'asc' }, { key: 'followerCount', dir: 'asc' }]);
+  sort = toggleSort(sort, 'state');
+  expect(sort).toEqual([{ key: 'state', dir: 'desc' }, { key: 'followerCount', dir: 'asc' }]);
+  sort = toggleSort(sort, 'state');
+  expect(sort).toEqual([{ key: 'followerCount', dir: 'asc' }]);
+});
+
+it('sorts by several columns in priority order', () => {
+  const rows = [row({ uid: 'a', followerCount: 5 }), row({ uid: 'b', state: 'banned', followerCount: 9 }), row({ uid: 'c', followerCount: 9 }), row({ uid: 'd', state: 'banned', followerCount: 1 })];
+  expect(sortRows(rows, [{ key: 'state', dir: 'asc' }, { key: 'followerCount', dir: 'desc' }]).map((r) => r.user.uid)).toEqual(['c', 'a', 'b', 'd']);
+});
+
+it('rows without a known post time stay after known ones and fall through to the next column', () => {
+  const rows = [
+    row({ uid: 'u1', followerCount: 1 }), row({ uid: 'k', followerCount: 5 }, { kind: 'known', at: 10, source: 'scan' }),
+    row({ uid: 'u9', followerCount: 9 }), row({ uid: 'n5', followerCount: 5 }, { kind: 'none' }),
+  ];
+  expect(sortRows(rows, [{ key: 'lastPost', dir: 'asc' }, { key: 'followerCount', dir: 'desc' }]).map((r) => r.user.uid)).toEqual(['k', 'u9', 'n5', 'u1']);
+});
+
+it('an empty sort keeps the original order', () => {
+  const rows = [row({ uid: 'x', followerCount: 1 }), row({ uid: 'y', followerCount: 9 })];
+  expect(sortRows(rows, []).map((r) => r.user.uid)).toEqual(['x', 'y']);
 });

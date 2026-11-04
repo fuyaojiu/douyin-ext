@@ -1,7 +1,7 @@
 import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { ActivityRecord, FollowUser } from '../../shared/types';
 import { COPY } from '../../shared/copy';
-import { applyFilters, buildRows, countActive, DEFAULT_FILTERS, DEFAULT_SORT, sortRows, type Filters, type Sort, type SortKey } from '../filter';
+import { applyFilters, buildRows, countActive, DEFAULT_FILTERS, DEFAULT_SORT, sortRows, toggleSort, type Filters, type Sort, type SortKey } from '../filter';
 import { LiveCountContext, useDeps, useSubscribe } from './context';
 import { FilterBar } from './FilterBar';
 import { UserTable } from './UserTable';
@@ -58,8 +58,7 @@ export function Panel() {
     [data, filters, sort, nowSec],
   );
 
-  const onSort = (key: SortKey) =>
-    setSort((s) => (s.key === key ? { key, dir: s.dir === 'asc' ? 'desc' : 'asc' } : { key, dir: key === 'nickname' ? 'asc' : 'desc' }));
+  const onSort = (key: SortKey) => setSort((s) => toggleSort(s, key));
 
   const showToast = (text: string) => {
     clearTimeout(toastTimer.current);
@@ -76,7 +75,14 @@ export function Panel() {
 
   return (
     <div class="dyfm-body">
-      <FilterBar filters={filters} count={rows.length} onChange={setFilters} onReset={() => setFilters(DEFAULT_FILTERS)} />
+      <FilterBar
+        filters={filters}
+        count={rows.length}
+        onChange={setFilters}
+        onReset={() => setFilters(DEFAULT_FILTERS)}
+        canResetSort={sort.length > 0}
+        onResetSort={() => setSort([])}
+      />
       {toast && <div class="dyfm-toast">{toast}</div>}
       {!data ? (
         <p class="dyfm-empty">加载中…</p>
