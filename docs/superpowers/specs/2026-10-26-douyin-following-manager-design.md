@@ -317,6 +317,7 @@ interface ScanProgress {
 | 取关失败 | 接口返回错误 | 这一行显示原因，按钮恢复 |
 | 接口字段变化 | `parse` 发现必需字段（`uid`、`sec_uid`）缺失 | 跳过该条并计数；单页超过一半解析失败时暂停，并提示"数据格式异常，可能是抖音改版" |
 | bridge 超时 | 15 秒没有回复 | 按单次请求失败处理 |
+| 插件被重新加载 / 更新 | 旧页面里 `chrome.runtime.id` 变空，或调用插件接口报 "Extension context invalidated"（每 5 秒检查一次，用户操作前也检查；"Receiving end does not exist" 只是 service worker 暂未启动，不算） | 页面顶部横幅"插件已更新或重新加载，请刷新页面后再使用" + 刷新按钮；面板整体置灰；悬浮按钮变灰，点击只重新弹出横幅；不再调用插件接口（借鉴 arknote-clip 的 ExtensionStatusMonitor） |
 | 同时打开多个抖音标签页 | `jobLock` 被其他标签页持有且未过期 | 只有持有租约的标签页运行任务；其他标签页显示"任务正在另一个标签页运行"；持有者的 tick 或看门狗发现租约被别人拿走时自行停下，不再写任务数据 |
 
 **当前用户 ID 的获取**：关注列表请求需要 `user_id` 和 `sec_user_id`。插件由 `page-api` 调用 `GET /aweme/v1/web/user/profile/self/` 获取（页面加载时本来就会请求这个接口），不依赖页面 DOM。

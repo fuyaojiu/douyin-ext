@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'preact/hooks';
 import type { AppDeps } from '../deps';
+import { COPY } from '../../shared/copy';
 import { DepsContext, LiveCountContext } from './context';
 import { Toolbar } from './Toolbar';
 import { Panel } from './Panel';
@@ -7,6 +8,19 @@ import { Panel } from './Panel';
 export function Root({ deps }: { deps: AppDeps }) {
   const [open, setOpen] = useState(false);
   const [liveCount, setLiveCount] = useState<number | null>(null);
+  const [dead, setDead] = useState(false);
+  const [bannerClosed, setBannerClosed] = useState(false);
+
+  useEffect(() => deps.alive.onDead(() => setDead(true)), [deps]);
+
+  const openPanel = () => {
+    // 插件已失效时不打开面板，只（重新）弹出刷新提示
+    if (!deps.alive.check()) {
+      setBannerClosed(false);
+      return;
+    }
+    setOpen(true);
+  };
 
   useEffect(() => {
     if (!open) return;
@@ -21,7 +35,7 @@ export function Root({ deps }: { deps: AppDeps }) {
     <DepsContext.Provider value={deps}>
       <LiveCountContext.Provider value={{ count: liveCount, set: setLiveCount }}>
       {!open && (
-        <button class="dyfm-fab" onClick={() => setOpen(true)}>
+        <button class={dead ? 'dyfm-fab dyfm-fab-dead' : 'dyfm-fab'} title={dead ? COPY.extensionReloaded : undefined} onClick={openPanel}>
           关注管理
         </button>
       )}
@@ -41,9 +55,23 @@ export function Root({ deps }: { deps: AppDeps }) {
                 ×
               </button>
             </header>
-            <Toolbar />
-            <Panel />
+            {/* 插件失效后整块置灰：fieldset disabled 会禁用里面所有按钮和输入框 */}
+            <fieldset class="dyfm-fieldset" disabled={dead}>
+              <Toolbar />
+              <Panel />
+            </fieldset>
           </div>
+        </div>
+      )}
+      {dead && !bannerClosed && (
+        <div class="dyfm-reload-banner" role="status">
+          <span>{COPY.extensionReloaded}</span>
+          <button class="dyfm-reload-btn" onClick={() => location.reload()}>
+            刷新页面
+          </button>
+          <button class="dyfm-reload-close" aria-label="关闭提示" onClick={() => setBannerClosed(true)}>
+            ×
+          </button>
         </div>
       )}
       </LiveCountContext.Provider>

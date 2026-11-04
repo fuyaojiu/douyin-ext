@@ -8,6 +8,7 @@ import { createScanJob, type ScanJob } from './scan';
 import { createUnfollower, type Unfollower } from './unfollow';
 import { createJobRunner, type JobRunner, type RunnerRuntime } from './job-runner';
 import { createLease, type JobLease } from './lease';
+import type { AliveMonitor } from './extension-alive';
 import { COPY } from '../shared/copy';
 
 export interface AppDeps {
@@ -17,6 +18,7 @@ export interface AppDeps {
   scanJob: ScanJob;
   runner: JobRunner;
   lease: JobLease;
+  alive: AliveMonitor;
   unfollower: Unfollower;
   now: () => number;
 }
@@ -26,6 +28,7 @@ export function createAppDeps(env: {
   storage: StorageAreaLike;
   changes?: StorageChangeSource;
   runtime: RunnerRuntime;
+  alive: AliveMonitor;
   now?: () => number;
   intervals?: Record<JobKind, number>;
 }): AppDeps {
@@ -49,5 +52,5 @@ export function createAppDeps(env: {
     return (await lease.peek())?.kind === 'sync' ? COPY.syncBusy : null;
   };
   const unfollower = createUnfollower({ api, store, now, blocked });
-  return { store, api, syncJob, scanJob, runner, lease, unfollower, now };
+  return { store, api, syncJob, scanJob, runner, lease, alive: env.alive, unfollower, now };
 }

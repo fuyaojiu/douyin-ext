@@ -4,6 +4,7 @@ import { createScheduler } from '../src/background/scheduler';
 import { createAppDeps, type AppDeps } from '../src/content/deps';
 import { mountPanel } from '../src/content/ui/mount';
 import { createFakeBridge } from './fake-douyin';
+import { createAliveMonitor } from '../src/content/extension-alive';
 
 const params = new URLSearchParams(location.search);
 const userCount = Number(params.get('users') ?? 9642);
@@ -25,6 +26,17 @@ mem.onChanged.addListener(() => {
   }, 200);
 });
 
+// 在控制台执行 __dyfmKill() 可模拟插件被重新加载后的失效状态
+const devWindow = window as unknown as { __dyfmDead?: boolean; __dyfmKill?: () => void };
+devWindow.__dyfmKill = () => {
+  devWindow.__dyfmDead = true;
+};
+const alive = createAliveMonitor({
+  isAlive: () => !devWindow.__dyfmDead,
+  setInterval: (fn, ms) => setInterval(fn, ms),
+  clearInterval: (h) => clearInterval(h as ReturnType<typeof setInterval>),
+});
+
 let deps: AppDeps;
 const scheduler = createScheduler({
   sendTick: (_tabId, kind) => deps.runner.handleTick(kind),
@@ -37,5 +49,6 @@ deps = createAppDeps({
   changes: mem.onChanged,
   runtime: { start: (kind, ms) => scheduler.start(1, kind, ms), stop: () => scheduler.stop(1) },
   intervals: { sync: 50, scan: 50 },
+  alive,
 });
 mountPanel(deps);
