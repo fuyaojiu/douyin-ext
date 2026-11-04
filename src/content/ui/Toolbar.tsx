@@ -23,6 +23,7 @@ export function Toolbar() {
   const [storedSync, setStoredSync] = useState<SyncProgress | null>(null);
   const [storedScan, setStoredScan] = useState<ScanProgress | null>(null);
   const [lock, setLock] = useState<LockRecord | null>(null);
+  const [showScanHelp, setShowScanHelp] = useState(false);
   const liveCount = useContext(LiveCountContext).count;
   const [, setTick] = useState(0);
 
@@ -109,8 +110,28 @@ export function Toolbar() {
             {state.status === 'paused' && state.kind === 'scan' ? '继续扫描' : '开始扫描活跃度'}
           </button>
         )}
+        <button
+          class="dyfm-help-btn"
+          aria-label={COPY.scanHelpTitle}
+          aria-expanded={showScanHelp}
+          title={COPY.scanHelpTitle}
+          onClick={() => setShowScanHelp((v) => !v)}
+        >
+          ?
+        </button>
         {scanText && <span class="dyfm-status">{scanText}</span>}
       </div>
+
+      {showScanHelp && (
+        <div class="dyfm-help-pop" role="note">
+          <strong>{COPY.scanHelpTitle}</strong>
+          <ul>
+            {COPY.scanHelp.map((line) => (
+              <li>{line}</li>
+            ))}
+          </ul>
+        </div>
+      )}
 
       {state.status === 'waiting' && <p class="dyfm-notice">{COPY.waiting(Math.max(0, Math.ceil((state.retryAt - now()) / 1000)))}</p>}
 

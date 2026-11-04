@@ -429,3 +429,37 @@
   font-size: 16px;
   cursor: pointer;
 }
+
+.dyfm-help-btn {
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  background: var(--surface-2);
+  color: var(--muted);
+  font: 600 12px/20px inherit;
+  cursor: pointer;
+}
+
+.dyfm-help-btn:hover,
+.dyfm-help-btn[aria-expanded='true'] {
+  border-color: var(--muted);
+  color: var(--text);
+}
+
+.dyfm-help-pop {
+  max-width: 760px;
+  padding: 10px 14px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-2);
+  color: var(--text);
+  line-height: 1.7;
+}
+
+.dyfm-help-pop ul {
+  margin: 6px 0 0;
+  padding-left: 18px;
+  color: var(--muted);
+}
