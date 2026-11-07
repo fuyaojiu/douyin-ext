@@ -5,6 +5,7 @@ import type { UnfollowResult } from '../unfollow';
 import { formatActivity, formatCount } from './format';
 import { visibleRange } from './virtual';
 import { freezeRows } from './freeze';
+import { selectionState } from '../selection';
 
 const ROW_HEIGHT = 56;
 const OVERSCAN = 8;
@@ -44,8 +45,19 @@ export function UserTable(props: {
   unfollowed: Set<string>;
   resetKey: string;
   onUnfollow: (user: FollowUser) => Promise<UnfollowResult>;
+  selected: Set<string>;
+  onToggle: (uid: string) => void;
+  onToggleAll: () => void;
+  // 批量取关进行中：锁住勾选和单个取关按钮
+  locked: boolean;
 }) {
-  const { rows, sort, onSort, nowSec, scanningUid, unfollowed, resetKey, onUnfollow } = props;
+  const { rows, sort, onSort, nowSec, scanningUid, unfollowed, resetKey, onUnfollow, selected, onToggle, onToggleAll, locked } = props;
+  const headerCheck = useRef<HTMLInputElement>(null);
+  const allState = selectionState(selected, rows.map((r) => r.user.uid));
+  // "半选"只能通过 DOM 属性设置
+  useEffect(() => {
+    if (headerCheck.current) headerCheck.current.indeterminate = allState === 'some';
+  }, [allState]);
   const scroller = useRef<HTMLDivElement>(null);
   const [scrollTop, setScrollTop] = useState(0);
   const [viewport, setViewport] = useState(600);
@@ -84,6 +96,17 @@ export function UserTable(props: {
   return (
     <div class="dyfm-table" role="table">
       <div class="dyfm-thead" role="row">
+        <div class="dyfm-th dyfm-check-cell" role="columnheader">
+          <input
+            ref={headerCheck}
+            type="checkbox"
+            aria-label="全选当前结果"
+            title="全选当前筛选结果"
+            checked={allState === 'all'}
+            disabled={locked || rows.length === 0}
+            onChange={onToggleAll}
+          />
+        </div>
         {COLUMNS.map(({ key, label, title }) => (
           <div
             role="columnheader"
@@ -114,6 +137,15 @@ export function UserTable(props: {
                 class={gone ? 'dyfm-tr dyfm-gone' : 'dyfm-tr'}
                 style={{ top: `${(start + i) * ROW_HEIGHT}px`, height: `${ROW_HEIGHT}px` }}
               >
+                <div class="dyfm-td dyfm-check-cell">
+                  <input
+                    type="checkbox"
+                    aria-label={`选择 ${user.nickname || user.uniqueId}`}
+                    checked={!gone && selected.has(user.uid)}
+                    disabled={gone || locked}
+                    onChange={() => onToggle(user.uid)}
+                  />
+                </div>
                 <div class="dyfm-td">
                   {user.avatar && <img class="dyfm-avatar" src={user.avatar} loading="lazy" alt="" />}
                 </div>
@@ -132,7 +164,7 @@ export function UserTable(props: {
                 <div class="dyfm-td dyfm-num">{formatCount(user.totalFavorited)}</div>
                 <div class="dyfm-td">{formatActivity(activity, user, nowSec, scanningUid)}</div>
                 <div class="dyfm-td dyfm-action">
-                  <button class="dyfm-btn dyfm-btn-small" disabled={gone || st?.status === 'pending'} onClick={() => void click(user)}>
+                  <button class="dyfm-btn dyfm-btn-small" disabled={gone || locked || st?.status === 'pending'} onClick={() => void click(user)}>
                     {gone ? (unfollowed.has(user.uid) ? '已取关' : '已移出') : st?.status === 'pending' ? '取关中…' : '取关'}
                   </button>
                   {st?.status === 'error' && <span class="dyfm-error">{st.message}</span>}

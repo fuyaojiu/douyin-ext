@@ -5,6 +5,8 @@ import { applyFilters, buildRows, countActive, DEFAULT_FILTERS, DEFAULT_SORT, so
 import { LiveCountContext, useDeps, useSubscribe } from './context';
 import { FilterBar } from './FilterBar';
 import { UserTable } from './UserTable';
+import { BatchBar } from './BatchBar';
+import { pruneSelection, toggleAll, toggleOne } from '../selection';
 
 interface Data { users: FollowUser[]; activity: Record<string, ActivityRecord>; unfollowed: Set<string> }
 
@@ -12,14 +14,16 @@ const SAVE_DEBOUNCE_MS = 300;
 const TOAST_MS = 2000;
 
 export function Panel() {
-  const { store, scanJob, unfollower, alive, now } = useDeps();
+  const { store, scanJob, unfollower, batchUnfollower, alive, now } = useDeps();
   useSubscribe(scanJob.subscribe);
+  useSubscribe(batchUnfollower.subscribe);
 
   const [data, setData] = useState<Data | null>(null);
   const [filters, setFilters] = useState<Filters>(DEFAULT_FILTERS);
   const [filtersLoaded, setFiltersLoaded] = useState(false);
   const [sort, setSort] = useState<Sort>(DEFAULT_SORT);
   const [toast, setToast] = useState<string | null>(null);
+  const [selected, setSelected] = useState<Set<string>>(new Set());
   const toastTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
   useEffect(() => {
@@ -59,6 +63,13 @@ export function Panel() {
     [data, filters, sort, nowSec],
   );
 
+  // 勾选只保留仍在当前结果里的账号（筛选变化、被取关后自动去掉）
+  const resultUids = useMemo(() => rows.map((r) => r.user.uid), [rows]);
+  useEffect(() => setSelected((s) => pruneSelection(s, resultUids)), [resultUids]);
+  // 按当前排序交给批量取关，超出 200 个时先处理排在前面的
+  const selectedUsers = useMemo(() => rows.filter((r) => selected.has(r.user.uid)).map((r) => r.user), [rows, selected]);
+  const batchRunning = batchUnfollower.state().status === 'running';
+
   const onSort = (key: SortKey) => setSort((s) => toggleSort(s, key));
 
   const showToast = (text: string) => {
@@ -85,6 +96,7 @@ export function Panel() {
         onResetSort={() => setSort([])}
       />
       {toast && <div class="dyfm-toast">{toast}</div>}
+      <BatchBar selected={selectedUsers} onClear={() => setSelected(new Set())} />
       {!data ? (
         <p class="dyfm-empty">加载中…</p>
       ) : data.users.length === 0 ? (
@@ -101,6 +113,10 @@ export function Panel() {
           unfollowed={data.unfollowed}
           resetKey={JSON.stringify([filters, sort])}
           onUnfollow={onUnfollow}
+          selected={selected}
+          onToggle={(uid) => setSelected((s) => toggleOne(s, uid))}
+          onToggleAll={() => setSelected((s) => toggleAll(s, resultUids))}
+          locked={batchRunning}
         />
       )}
     </div>

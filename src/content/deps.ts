@@ -6,6 +6,7 @@ import { createStore, type Store } from './store';
 import { createSyncJob, type SyncJob } from './sync';
 import { createScanJob, type ScanJob } from './scan';
 import { createUnfollower, type Unfollower } from './unfollow';
+import { createBatchUnfollower, type BatchUnfollower } from './batch-unfollow';
 import { createJobRunner, type JobRunner, type RunnerRuntime } from './job-runner';
 import { createLease, type JobLease } from './lease';
 import type { AliveMonitor } from './extension-alive';
@@ -22,6 +23,7 @@ export interface AppDeps {
   alive: AliveMonitor;
   writeFailures: WriteFailureMonitor;
   unfollower: Unfollower;
+  batchUnfollower: BatchUnfollower;
   now: () => number;
 }
 
@@ -56,5 +58,10 @@ export function createAppDeps(env: {
     return (await lease.peek())?.kind === 'sync' ? COPY.syncBusy : null;
   };
   const unfollower = createUnfollower({ api, store, now, blocked });
-  return { store, api, syncJob, scanJob, runner, lease, alive: env.alive, writeFailures, unfollower, now };
+  const batchUnfollower = createBatchUnfollower({
+    unfollower,
+    timers: { set: (fn, ms) => setTimeout(fn, ms), clear: (h) => clearTimeout(h as ReturnType<typeof setTimeout>) },
+    now,
+  });
+  return { store, api, syncJob, scanJob, runner, lease, alive: env.alive, writeFailures, unfollower, batchUnfollower, now };
 }
