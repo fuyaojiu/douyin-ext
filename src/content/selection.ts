@@ -32,3 +32,10 @@ export function selectionState(sel: Set<string>, uids: string[]): 'none' | 'some
   if (n === 0) return 'none';
   return n === uids.length ? 'all' : 'some';
 }
+
+// 把 n 个分成每组 size 个的区间 [start, end)，用于"打开 1-10 个主页"这类分批按钮
+export function chunkRanges(n: number, size: number): Array<[number, number]> {
+  const out: Array<[number, number]> = [];
+  for (let start = 0; start < n; start += size) out.push([start, Math.min(start + size, n)]);
+  return out;
+}

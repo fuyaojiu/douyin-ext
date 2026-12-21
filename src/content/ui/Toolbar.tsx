@@ -75,6 +75,13 @@ export function Toolbar() {
 
   // runner.run 会先拿租约再 prepare；拿不到时什么都不改，提示由租约状态显示；写存储失败由页面横幅提示
   const start = (kind: JobKind) => void runner.run(kind).catch((e: unknown) => alive.reportError(e));
+  // 放弃前再看一眼租约：别的标签页刚接手同一个任务时不能动它的进度
+  const discard = (kind: JobKind) =>
+    void (async () => {
+      const held = await lease.peek();
+      if (held && held.owner !== lease.owner) return setLock(held);
+      await (kind === 'sync' ? syncJob : scanJob).discard();
+    })().catch((e: unknown) => alive.reportError(e));
 
   const syncText =
     activeKind === 'sync' || isLive(sync)
@@ -149,6 +156,9 @@ export function Toolbar() {
           {resume === 'sync' ? COPY.resumeSync(sync!.fetched, sync!.total) : COPY.resumeScan(scan!.done, scan!.total)}
           <button class="dyfm-btn dyfm-btn-small" disabled={login !== 'ok'} onClick={() => start(resume)}>
             继续
+          </button>
+          <button class="dyfm-btn dyfm-btn-small" onClick={() => discard(resume)}>
+            放弃
           </button>
         </p>
       )}

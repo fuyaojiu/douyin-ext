@@ -24,6 +24,8 @@ export interface AppDeps {
   writeFailures: WriteFailureMonitor;
   unfollower: Unfollower;
   batchUnfollower: BatchUnfollower;
+  // 在后台新标签页打开，不离开当前页
+  openTabs: (urls: string[]) => void;
   now: () => number;
 }
 
@@ -32,6 +34,7 @@ export function createAppDeps(env: {
   storage: StorageAreaLike;
   changes?: StorageChangeSource;
   runtime: RunnerRuntime;
+  openTabs: (urls: string[]) => void;
   alive: AliveMonitor;
   now?: () => number;
   intervals?: Record<JobKind, number>;
@@ -63,5 +66,5 @@ export function createAppDeps(env: {
     timers: { set: (fn, ms) => setTimeout(fn, ms), clear: (h) => clearTimeout(h as ReturnType<typeof setTimeout>) },
     now,
   });
-  return { store, api, syncJob, scanJob, runner, lease, alive: env.alive, writeFailures, unfollower, batchUnfollower, now };
+  return { store, api, syncJob, scanJob, runner, lease, alive: env.alive, writeFailures, unfollower, batchUnfollower, openTabs: env.openTabs, now };
 }

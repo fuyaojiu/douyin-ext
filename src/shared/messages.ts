@@ -18,5 +18,7 @@ export interface BridgeResponse { source: typeof BRIDGE_PAGE; id: string; res?: 
 // content ↔ background 之间经 chrome.runtime 传递
 export interface JobStartMessage { type: 'job:start'; kind: JobKind; intervalMs: number }
 export interface JobStopMessage { type: 'job:stop' }
+// 在后台标签页打开一批链接（content 里 window.open 一次点击只放行一个）
+export interface OpenTabsMessage { type: 'tabs:open'; urls: string[] }
 export interface JobTickMessage { type: 'job:tick'; kind: JobKind }
 export type TickReply = 'continue' | 'stop';

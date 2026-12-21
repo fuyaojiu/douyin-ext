@@ -130,3 +130,17 @@ it('pause still notifies subscribers when saving fails (e.g. disk full), so the 
   await expect(job.pause()).rejects.toThrow('FILE_ERROR_NO_SPACE');
   expect(seen).toEqual(['paused']);
 });
+
+it('discard clears the unfinished scan but keeps activity already found', async () => {
+  await job.prepare();
+  await job.step();
+  await job.pause();
+  const found = await store.getActivity();
+  const fresh = createScanJob({ api, store, now });
+  await fresh.discard();
+  expect(await store.getScanProgress()).toEqual({ status: 'idle', queue: [], done: 0, total: 0, failures: {} });
+  expect(await store.getActivity()).toEqual(found);
+  // 再开始扫描时重新建队列，而不是接着旧的
+  await fresh.prepare();
+  expect((await store.getScanProgress())?.status).toBe('running');
+});

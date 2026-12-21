@@ -59,6 +59,8 @@ deps = createAppDeps({
   changes: mem.onChanged,
   runtime: { start: (kind, ms) => scheduler.start(1, kind, ms), stop: () => scheduler.stop(1) },
   intervals: { sync: 50, scan: 50 },
+  // 预览里没有 chrome.tabs，只打印要打开的链接
+  openTabs: (urls) => console.info('[dyfm] open tabs', urls),
   alive,
 });
 mountPanel(deps);

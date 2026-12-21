@@ -69,6 +69,7 @@ describe('createAppDeps', () => {
       bridge: createBridge({ post: () => {}, listen: () => () => {} }),
       storage: failingArea(NO_SPACE),
       runtime: { start: () => {}, stop: () => {} },
+      openTabs: () => {},
       alive: { check: () => true, reportError: () => {}, isDead: () => false, onDead: () => () => {}, stop: () => {} },
     });
     const failed = vi.fn();

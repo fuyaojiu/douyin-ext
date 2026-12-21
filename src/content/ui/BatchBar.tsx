@@ -1,9 +1,12 @@
-import { useState } from 'preact/hooks';
+import { useEffect, useState } from 'preact/hooks';
 import type { FollowUser } from '../../shared/types';
 import { COPY } from '../../shared/copy';
 import { BATCH_INTERVAL_MS, BATCH_MAX, type BatchState } from '../batch-unfollow';
 import { useDeps, useSubscribe } from './context';
 import { formatEta } from './format';
+import { chunkRanges } from '../selection';
+
+const OPEN_CHUNK = 10;
 
 function resultText(s: Extract<BatchState, { status: 'finished' }>): string {
   switch (s.reason) {
@@ -20,9 +23,13 @@ function resultText(s: Extract<BatchState, { status: 'finished' }>): string {
 
 // 表格上方的批量操作栏：已选数量 → 确认 → 执行进度 → 结果
 export function BatchBar({ selected, onClear }: { selected: FollowUser[]; onClear: () => void }) {
-  const { batchUnfollower } = useDeps();
+  const { batchUnfollower, openTabs } = useDeps();
   useSubscribe(batchUnfollower.subscribe);
   const [confirming, setConfirming] = useState(false);
+  // 已点过的分批按钮置灰提示；勾选或排序变了（分组随之变）才重新计，扫描刷新数据不算
+  const [opened, setOpened] = useState<Set<number>>(new Set());
+  const selectionKey = selected.map((u) => u.uid).join(',');
+  useEffect(() => setOpened(new Set()), [selectionKey]);
   // 记住已经被关掉的结果，同一份结果不再显示
   const [dismissed, setDismissed] = useState<BatchState | null>(null);
   const state = batchUnfollower.state();
@@ -85,6 +92,18 @@ export function BatchBar({ selected, onClear }: { selected: FollowUser[]; onClea
         <button class="dyfm-btn dyfm-btn-small" onClick={onClear}>
           取消选择
         </button>
+        {chunkRanges(selected.length, OPEN_CHUNK).map(([start, end]) => (
+          <button
+            key={start}
+            class={`dyfm-btn dyfm-btn-small${opened.has(start) ? ' dyfm-btn-visited' : ''}`}
+            onClick={() => {
+              openTabs(selected.slice(start, end).map((u) => `https://www.douyin.com/user/${u.secUid}`));
+              setOpened((s) => new Set(s).add(start));
+            }}
+          >
+            {COPY.openProfiles(start + 1, end)}
+          </button>
+        ))}
       </div>
     </>
   );

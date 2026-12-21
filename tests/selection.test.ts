@@ -1,5 +1,5 @@
 import { it, expect } from 'vitest';
-import { toggleOne, toggleAll, pruneSelection, selectionState } from '../src/content/selection';
+import { toggleOne, toggleAll, pruneSelection, selectionState, chunkRanges } from '../src/content/selection';
 
 it('toggleOne adds and removes a uid', () => {
   const s = toggleOne(new Set(), 'a');
@@ -24,4 +24,10 @@ it('selectionState reports none, some or all of the current results', () => {
   expect(selectionState(new Set(['a']), ['a', 'b'])).toBe('some');
   expect(selectionState(new Set(['a', 'b']), ['a', 'b'])).toBe('all');
   expect(selectionState(new Set(), [])).toBe('none');
+});
+
+it('chunkRanges splits a count into fixed-size ranges with a shorter last one', () => {
+  expect(chunkRanges(0, 10)).toEqual([]);
+  expect(chunkRanges(10, 10)).toEqual([[0, 10]]);
+  expect(chunkRanges(23, 10)).toEqual([[0, 10], [10, 20], [20, 23]]);
 });

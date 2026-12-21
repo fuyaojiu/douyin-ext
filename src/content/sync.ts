@@ -6,6 +6,8 @@ import { parseUser } from './parse';
 
 export interface SyncJob extends Job {
   snapshot(): SyncProgress | null;
+  // 放弃没跑完的同步：删掉已拉取的页，进度回到上一次完整同步（没有则回到未同步）
+  discard(): Promise<void>;
 }
 
 // 空页时拉到的数量低于 total 的这个比例，视为风控返回的假空页
@@ -87,6 +89,15 @@ export function createSyncJob(deps: { api: DouyinApi; store: Store; now: () => n
     async pause() {
       const p = progress ?? (await store.getSyncProgress());
       if (p && p.status !== 'done') await save({ ...p, status: 'paused' });
+    },
+    async discard() {
+      await store.clearSyncPages();
+      const meta = await store.getUsersMeta();
+      await save(
+        meta
+          ? { status: 'done', nextOffset: 0, fetched: meta.count, total: meta.count, pages: 0, startedAt: meta.committedAt, finishedAt: meta.committedAt }
+          : { status: 'idle', nextOffset: 0, fetched: 0, total: null, pages: 0, startedAt: nowSec() },
+      );
     },
     subscribe(fn) {
       listeners.add(fn);

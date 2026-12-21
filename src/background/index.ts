@@ -1,4 +1,4 @@
-import type { JobStartMessage, JobStopMessage, JobTickMessage, TickReply } from '../shared/messages';
+import type { JobStartMessage, JobStopMessage, JobTickMessage, OpenTabsMessage, TickReply } from '../shared/messages';
 import { createScheduler } from './scheduler';
 
 const scheduler = createScheduler({
@@ -7,8 +7,16 @@ const scheduler = createScheduler({
   clearTimer: (h) => clearTimeout(h as ReturnType<typeof setTimeout>),
 });
 
-chrome.runtime.onMessage.addListener((msg: JobStartMessage | JobStopMessage, sender) => {
+chrome.runtime.onMessage.addListener((msg: JobStartMessage | JobStopMessage | OpenTabsMessage, sender) => {
   const tabId = sender.tab?.id;
+  if (msg.type === 'tabs:open') {
+    // 不切走当前页；紧挨着来源标签页依次排开
+    const base = sender.tab?.index;
+    msg.urls.forEach((url, i) => {
+      void chrome.tabs.create({ url, active: false, ...(base !== undefined && { index: base + 1 + i }), ...(tabId !== undefined && { openerTabId: tabId }) });
+    });
+    return;
+  }
   if (msg.type === 'job:start' && tabId !== undefined) scheduler.start(tabId, msg.kind, msg.intervalMs);
   else if (msg.type === 'job:stop') scheduler.stop(tabId);
 });

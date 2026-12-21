@@ -18,6 +18,7 @@ export const COPY = {
   saveFailed: '插件数据没能保存，可能是磁盘空间不足。请清理磁盘后重新点"同步列表"',
   syncBusy: '同步进行中，暂时不能取关',
   batchSelected: (n: number) => `已选 ${n} 个`,
+  openProfiles: (from: number, to: number) => `打开 ${from}-${to} 个主页`,
   batchConfirm: (n: number, eta: string) => `确定取消关注 ${n} 个账号吗？此操作无法撤销。每 3 秒一个，预计约 ${eta}。`,
   batchCapNote: (rest: number) => `本次只处理前 200 个（按当前排序），剩下的 ${rest} 个需要再点一次。`,
   batchRunning: (processed: number, total: number, failed: number, eta: string) => `批量取关中 ${processed}/${total} · 失败 ${failed} · 预计剩余 ${eta}`,
@@ -27,6 +28,8 @@ export const COPY = {
   batchBlocked: (message: string, done: number) => `${message}，已停止（成功 ${done} 个）`,
   syncIncomplete: '同步数据不完整，请重新点"同步列表"',
   waiting: (sec: number) => `请求受限，${sec} 秒后自动重试`,
-  resumeSync: (fetched: number, total: number | null) => `上次同步到 ${fetched}/${total ?? '?'}，是否继续`,
-  resumeScan: (done: number, total: number) => `上次扫描到 ${done}/${total}，是否继续`,
+  resumeSync: (fetched: number, total: number | null) =>
+    `上次同步关注列表没有完成（页面刷新或关闭时中断了）：已拉取 ${fetched} 个，共 ${total ?? '?'} 个。点"继续"从中断处接着同步，已拉取的不会重新拉取。`,
+  resumeScan: (done: number, total: number) =>
+    `上次扫描活跃度没有完成（暂停、页面刷新或关闭时中断了）：需要查询的 ${total} 个账号里已查完 ${done} 个，还剩 ${total - done} 个。点"继续"从中断处接着查，查过的不会重查；不继续也不影响使用，只是没查到的账号"最近发布"列显示"—"。`,
 } as const;

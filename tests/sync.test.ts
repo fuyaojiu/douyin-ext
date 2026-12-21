@@ -138,3 +138,21 @@ it('a fake empty first page without total does not wipe an existing snapshot', a
   expect(await fresh.step()).toEqual({ kind: 'retry' });
   expect(Object.keys(await store.getUsers())).toHaveLength(100);
 });
+
+it('discard drops fetched pages and goes back to the last complete sync', async () => {
+  await store.putSyncPage(0, [makeUser({ uid: 'old' })]);
+  await store.commitSync(1, { status: 'done', nextOffset: 0, fetched: 1, total: 1, pages: 1, startedAt: 5, finishedAt: 9 });
+  await store.putSyncPage(0, [makeUser({ uid: 'new' })]);
+  await store.setSyncProgress({ status: 'paused', nextOffset: 20, fetched: 20, total: 100, pages: 1, startedAt: 10 });
+  await job.discard();
+  expect(await store.getSyncProgress()).toMatchObject({ status: 'done', fetched: 1, finishedAt: 9 });
+  expect(job.snapshot()).toMatchObject({ status: 'done' });
+  expect(Object.keys(await mem.get(null)).some((k) => k.startsWith('syncPage:'))).toBe(false);
+  expect(Object.keys(await store.getUsers())).toEqual(['old']);
+});
+
+it('discard without any earlier sync goes back to not synced', async () => {
+  await store.setSyncProgress({ status: 'paused', nextOffset: 20, fetched: 20, total: 100, pages: 1, startedAt: 10 });
+  await job.discard();
+  expect(await store.getSyncProgress()).toMatchObject({ status: 'idle', fetched: 0 });
+});

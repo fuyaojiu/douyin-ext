@@ -7,6 +7,8 @@ import { latestCreateTime } from './parse';
 export interface ScanJob extends Job {
   snapshot(): ScanProgress | null;
   current(): string | null;
+  // 放弃没跑完的扫描：清空队列；已查到的活跃度保留
+  discard(): Promise<void>;
 }
 
 // 同一个账号失败两次就放弃
@@ -113,6 +115,15 @@ export function createScanJob(deps: { api: DouyinApi; store: Store; now: () => n
     subscribe(fn) {
       listeners.add(fn);
       return () => listeners.delete(fn);
+    },
+    async discard() {
+      pending = [];
+      progress = { status: 'idle', queue: [], done: 0, total: 0, failures: {} };
+      try {
+        await store.setScanProgress(progress);
+      } finally {
+        notify();
+      }
     },
     snapshot: () => progress,
     current: () => current,

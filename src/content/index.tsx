@@ -1,5 +1,5 @@
 // ISOLATED world 入口：组装依赖，接收 background 的 tick
-import type { JobStartMessage, JobStopMessage, JobTickMessage } from '../shared/messages';
+import type { JobStartMessage, JobStopMessage, JobTickMessage, OpenTabsMessage } from '../shared/messages';
 import { createBridge } from './bridge';
 import { createAppDeps } from './deps';
 import { createAliveMonitor } from './extension-alive';
@@ -24,7 +24,7 @@ const alive = createAliveMonitor({
   clearInterval: (h) => clearInterval(h as ReturnType<typeof setInterval>),
 });
 
-function send(msg: JobStartMessage | JobStopMessage) {
+function send(msg: JobStartMessage | JobStopMessage | OpenTabsMessage) {
   if (!alive.check()) return;
   try {
     chrome.runtime.sendMessage(msg).catch((e: unknown) => alive.reportError(e));
@@ -41,6 +41,7 @@ const deps = createAppDeps({
     start: (kind, intervalMs) => send({ type: 'job:start', kind, intervalMs }),
     stop: () => send({ type: 'job:stop' }),
   },
+  openTabs: (urls) => send({ type: 'tabs:open', urls }),
   alive,
 });
 
