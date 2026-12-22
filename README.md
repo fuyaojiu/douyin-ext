@@ -14,24 +14,29 @@
 
 ## 安装
 
-需要 Chrome 111 或更高版本，以及 [Node.js](https://nodejs.org/) 22.12+ 或 24（用来构建）。
+需要 Chrome 111 或更高版本。
 
-1. 下载并构建：
-
-   ```bash
-   git clone https://github.com/fuyaojiu/douyin-ext.git
-   cd douyin-ext
-   npm ci
-   npm run build
-   ```
-
+1. 从 [Releases](https://github.com/fuyaojiu/douyin-ext/releases/latest) 下载 `douyin-ext-v*.zip`，解压到一个固定的文件夹。安装后不要移动或删除它。
 2. 在 Chrome 地址栏打开 `chrome://extensions`，打开右上角的"开发者模式"。
-3. 点"加载已解压的扩展程序"，选择项目里的 `dist` 文件夹。
+3. 点"加载已解压的扩展程序"，选择解压出来的文件夹（里面直接有 `manifest.json`）。
 4. 打开 [www.douyin.com](https://www.douyin.com/) 并登录。如果页面之前已经打开，刷新一次。
 
 页面右下角出现"关注管理"按钮，就说明装好了。
 
-**更新**：在项目目录里运行 `git pull && npm ci && npm run build`，然后在 `chrome://extensions` 里重新加载插件，再刷新抖音页面。
+**更新**：下载新版 zip，用里面的文件覆盖原来的文件夹，然后在 `chrome://extensions` 里重新加载插件，再刷新抖音页面。不要换文件夹重新加载，否则 Chrome 会当成另一个插件，之前同步和扫描的数据不会带过去。
+
+### 从源码构建
+
+需要 [Node.js](https://nodejs.org/) 22.12+ 或 24。
+
+```bash
+git clone https://github.com/fuyaojiu/douyin-ext.git
+cd douyin-ext
+npm ci
+npm run build
+```
+
+然后按上面第 2 步开始操作，第 3 步选择项目里的 `dist` 文件夹。更新时运行 `git pull && npm ci && npm run build`，再重新加载插件并刷新抖音页面。
 
 ## 使用
 
@@ -64,3 +69,15 @@ npm run build      # 构建到 dist/
 开发预览不会访问抖音，可以用参数调整数据量和延迟，例如 `?users=300&latency=150`。
 
 设计文档和实现计划在 [`docs/`](docs/superpowers) 目录。
+
+### 发布新版本
+
+1. 修改 `public/manifest.json` 里的 `version`，并用 `npm version <版本号> --no-git-tag-version` 同步 `package.json`，提交并推送到 `main`。
+2. 打上同名 tag 并推送，例如版本是 `0.1.0`：
+
+   ```bash
+   git tag v0.1.0
+   git push origin v0.1.0
+   ```
+
+GitHub Actions 会运行测试、构建，并把 zip 发布到 Releases。tag 和 `manifest.json` 的版本不一致时会直接失败。
