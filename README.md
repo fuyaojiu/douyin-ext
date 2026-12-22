@@ -72,12 +72,14 @@ npm run build      # 构建到 dist/
 
 ### 发布新版本
 
-1. 修改 `public/manifest.json` 里的 `version`，并用 `npm version <版本号> --no-git-tag-version` 同步 `package.json`，提交并推送到 `main`。
-2. 打上同名 tag 并推送，例如版本是 `0.1.0`：
+1. 修改 `public/manifest.json` 里的 `version`，并用 `npm version <版本号> --no-git-tag-version` 同步 `package.json`。
+2. 在 `CHANGELOG.md` 顶部加一节 `## <版本号>`，写上这个版本的功能介绍。运行 `node scripts/release-notes.mjs` 可以预览。
+3. 提交并推送到 `main`。
+4. 打上同名 tag 并推送，例如版本是 `0.1.0`：
 
    ```bash
    git tag v0.1.0
    git push origin v0.1.0
    ```
 
-GitHub Actions 会运行测试、构建，并把 zip 发布到 Releases。tag 和 `manifest.json` 的版本不一致时会直接失败。
+GitHub Actions 会运行测试、构建，并把 zip 和功能介绍发布到 Releases。tag 和 `manifest.json` 的版本不一致，或 `CHANGELOG.md` 里没有这个版本的介绍时，会直接失败。

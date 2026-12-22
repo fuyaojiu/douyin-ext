@@ -22,6 +22,8 @@ jobs:
             echo "::error::tag 是 $GITHUB_REF_NAME，但 public/manifest.json 的版本是 $version"
             exit 1
           fi
+      - name: 取出这个版本的功能介绍
+        run: node scripts/release-notes.mjs > release-notes.md
       - run: npm ci
       - run: npm run typecheck
       - run: npm test
@@ -29,6 +31,6 @@ jobs:
       - name: 打包
         run: cd dist && zip -r "../douyin-ext-$GITHUB_REF_NAME.zip" .
       - name: 发布
-        run: gh release create "$GITHUB_REF_NAME" "douyin-ext-$GITHUB_REF_NAME.zip" --verify-tag --generate-notes
+        run: gh release create "$GITHUB_REF_NAME" "douyin-ext-$GITHUB_REF_NAME.zip" --verify-tag --notes-file release-notes.md --generate-notes
         env:
           GH_TOKEN: ${{ github.token }}
