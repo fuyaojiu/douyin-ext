@@ -1,19 +1,19 @@
-import type { JobKind } from '../shared/types';
+import type { AnyJobKind } from '../shared/types';
 import type { TickReply } from '../shared/messages';
 
 export interface Scheduler {
-  start(tabId: number, kind: JobKind, intervalMs: number): void;
+  start(tabId: number, kind: AnyJobKind, intervalMs: number): void;
   stop(tabId?: number): void;
-  current(): { tabId: number; kind: JobKind } | null;
+  current(): { tabId: number; kind: AnyJobKind } | null;
 }
 
 // 节拍器：给页面发 tick，页面回 continue 就隔 intervalMs 再发；退避等逻辑在页面侧 job-runner
 export function createScheduler(deps: {
-  sendTick(tabId: number, kind: JobKind): Promise<TickReply>;
+  sendTick(tabId: number, kind: AnyJobKind): Promise<TickReply>;
   setTimer(fn: () => void, ms: number): unknown;
   clearTimer(handle: unknown): void;
 }): Scheduler {
-  let job: { tabId: number; kind: JobKind; intervalMs: number; gen: number } | null = null;
+  let job: { tabId: number; kind: AnyJobKind; intervalMs: number; gen: number } | null = null;
   let timer: unknown = null;
   let gen = 0;
 

@@ -42,3 +42,11 @@ it('release only removes the caller’s own lease', async () => {
   await a.release();
   expect(await a.peek()).toBeNull();
 });
+
+it('leases with different keys do not block each other', async () => {
+  const douyin = createLease({ area: mem, owner: 'A', now });
+  const zhihu = createLease({ area: mem, owner: 'B', now, key: 'zhihuLock' });
+  await douyin.acquire('scan', t + 30000);
+  expect(await zhihu.acquire('export', t + 30000)).toBe(true);
+  expect((await douyin.peek())!.owner).toBe('A');
+});

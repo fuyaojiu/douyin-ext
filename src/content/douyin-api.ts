@@ -1,4 +1,5 @@
 import type { XhrRequest } from '../shared/messages';
+import { ApiError, type ApiErrorKind } from '../shared/api-error';
 import type { Bridge } from './bridge';
 
 // 参数集在 2026-10-26 实测可用（设计文档 §2.1、§2.4）
@@ -7,14 +8,7 @@ export const FOLLOWING_PARAMS = { min_time: '0', max_time: '0', count: '20', sou
 export const POST_PARAMS = { max_cursor: '0', locate_query: 'false', show_live_replay_strategy: '1', need_time_list: '1', time_list_query: '0', whale_cut_token: '', cut_version: '1', count: '1', publish_video_strategy_type: '2', from_user_page: '1', version_code: '290100', version_name: '29.1.0' };
 export const UNFOLLOW_REQUEST = { path: '/aweme/v1/web/commit/follow/user/', contentType: 'application/x-www-form-urlencoded; charset=UTF-8', body: (uid: string) => ({ type: '0', user_id: uid }) };
 
-export type ApiErrorKind = 'risk' | 'network' | 'not_logged_in';
-
-export class ApiError extends Error {
-  constructor(readonly kind: ApiErrorKind, message: string) {
-    super(message);
-    this.name = 'ApiError';
-  }
-}
+export { ApiError, type ApiErrorKind };
 
 export interface SelfInfo { uid: string; secUid: string }
 export interface FollowingPage { rawUsers: unknown[]; hasMore: boolean; nextOffset: number; total: number | null }

@@ -46,6 +46,8 @@ export interface ScanProgress {
 }
 
 export type JobKind = 'sync' | 'scan';
+// 知乎导出和抖音任务共用节拍器、调度器和租约的代码，但各用各的实例
+export type AnyJobKind = JobKind | 'export';
 
 export type StepOutcome =
   | { kind: 'continue' }

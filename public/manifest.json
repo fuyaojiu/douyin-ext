@@ -1,13 +1,15 @@
 {
   "manifest_version": 3,
-  "name": "抖音关注管理",
+  "name": "抖音知乎助手",
   "version": "0.1.0",
-  "description": "筛选抖音关注中的封禁、注销、不活跃账号，并逐个取消关注",
+  "description": "抖音：筛选关注中的封禁、注销、不活跃账号并取消关注。知乎：把收藏和赞同过的内容导出成 Markdown 和图片",
   "permissions": ["storage", "unlimitedStorage"],
-  "host_permissions": ["https://www.douyin.com/*"],
+  "host_permissions": ["https://www.douyin.com/*", "https://www.zhihu.com/*"],
   "background": { "service_worker": "background.js" },
   "content_scripts": [
     { "matches": ["https://www.douyin.com/*"], "js": ["page-api.js"], "world": "MAIN", "run_at": "document_idle" },
-    { "matches": ["https://www.douyin.com/*"], "js": ["content.js"], "run_at": "document_idle" }
+    { "matches": ["https://www.douyin.com/*"], "js": ["content.js"], "run_at": "document_idle" },
+    { "matches": ["https://www.zhihu.com/*"], "js": ["zhihu-page.js"], "world": "MAIN", "run_at": "document_start" },
+    { "matches": ["https://www.zhihu.com/*"], "js": ["zhihu-content.js"], "run_at": "document_idle" }
   ]
 }

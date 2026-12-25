@@ -46,7 +46,7 @@ const deps = createAppDeps({
 });
 
 chrome.runtime.onMessage.addListener((msg: JobTickMessage, _sender, sendResponse) => {
-  if (msg.type !== 'job:tick') return;
+  if (msg.type !== 'job:tick' || msg.kind === 'export') return;
   deps.runner.handleTick(msg.kind).then(sendResponse);
   return true;
 });

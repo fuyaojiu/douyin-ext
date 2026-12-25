@@ -1,11 +1,16 @@
 import type { JobStartMessage, JobStopMessage, JobTickMessage, OpenTabsMessage, TickReply } from '../shared/messages';
 import { createScheduler } from './scheduler';
 
-const scheduler = createScheduler({
-  sendTick: (tabId, kind) => chrome.tabs.sendMessage<JobTickMessage, TickReply>(tabId, { type: 'job:tick', kind }),
-  setTimer: (fn, ms) => setTimeout(fn, ms),
-  clearTimer: (h) => clearTimeout(h as ReturnType<typeof setTimeout>),
-});
+const newScheduler = () =>
+  createScheduler({
+    sendTick: (tabId, kind) => chrome.tabs.sendMessage<JobTickMessage, TickReply>(tabId, { type: 'job:tick', kind }),
+    setTimer: (fn, ms) => setTimeout(fn, ms),
+    clearTimer: (h) => clearTimeout(h as ReturnType<typeof setTimeout>),
+  });
+
+// 一个节拍器同一时间只跑一个任务；抖音和知乎各用一个，互不打断
+const douyin = newScheduler();
+const zhihu = newScheduler();
 
 chrome.runtime.onMessage.addListener((msg: JobStartMessage | JobStopMessage | OpenTabsMessage, sender) => {
   const tabId = sender.tab?.id;
@@ -17,8 +22,15 @@ chrome.runtime.onMessage.addListener((msg: JobStartMessage | JobStopMessage | Op
     });
     return;
   }
-  if (msg.type === 'job:start' && tabId !== undefined) scheduler.start(tabId, msg.kind, msg.intervalMs);
-  else if (msg.type === 'job:stop') scheduler.stop(tabId);
+  if (tabId === undefined) return;
+  if (msg.type === 'job:start') (msg.kind === 'export' ? zhihu : douyin).start(tabId, msg.kind, msg.intervalMs);
+  else if (msg.type === 'job:stop') stop(tabId);
 });
 
-chrome.tabs.onRemoved.addListener((tabId) => scheduler.stop(tabId));
+// 只会停掉属于这个标签页的任务
+function stop(tabId: number) {
+  douyin.stop(tabId);
+  zhihu.stop(tabId);
+}
+
+chrome.tabs.onRemoved.addListener(stop);

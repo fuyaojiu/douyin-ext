@@ -1,5 +1,6 @@
 // 开发预览：真实的 store / job / runner / scheduler / 面板，只有抖音接口和 chrome.storage 是假的
 import { createMemoryStorage } from '../src/shared/memory-storage';
+import type { JobKind } from '../src/shared/types';
 import { createScheduler } from '../src/background/scheduler';
 import { createAppDeps, type AppDeps } from '../src/content/deps';
 import { mountPanel } from '../src/content/ui/mount';
@@ -49,7 +50,7 @@ const alive = createAliveMonitor({
 
 let deps: AppDeps;
 const scheduler = createScheduler({
-  sendTick: (_tabId, kind) => deps.runner.handleTick(kind),
+  sendTick: (_tabId, kind) => deps.runner.handleTick(kind as JobKind),
   setTimer: (fn, ms) => setTimeout(fn, ms),
   clearTimer: (h) => clearTimeout(h as ReturnType<typeof setTimeout>),
 });
